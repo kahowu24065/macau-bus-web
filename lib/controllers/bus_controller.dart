@@ -2249,6 +2249,8 @@ class BusController extends ChangeNotifier {
         glideOrigin = prev != null && sameLeg ? prev.traveledMeters : curveAtFix;
       }
       final curveNow = modelAt(age);
+      final double approachBrakeZone =
+          bus.atStop ? 0.0 : math.min(55.0, cap * 0.25);
       var meters = glideMeters(
         origin: glideOrigin,
         curveAtFix: curveAtFix,
@@ -2257,6 +2259,7 @@ class BusController extends ChangeNotifier {
         catchUpMinSeconds: mapCatchUpMinSeconds,
         catchUpAverageMps: mapCatchUpAverageMps,
         cap: cap,
+        brakeZoneMeters: approachBrakeZone,
       );
       if (prev != null && sameLeg && meters < prev.traveledMeters) {
         meters = prev.traveledMeters;
@@ -2807,15 +2810,37 @@ class BusController extends ChangeNotifier {
     return motion.traveledMeters >= length - 12;
   }
 
-  /// 圖示實際用緊嘅車速。有路線動畫就用嗰個定位嘅速度，同埋推進公式一致。
+  /// 圖示實際用緊嘅車速。有路線動畫就用嗰個定位嘅速度，並喺埋站減速區平滑收慢。
   double displaySpeedKmh(Bus bus) {
     final motion = _legMotion[bus.busLicense];
-    final speed =
+    var speed =
         motion != null &&
             motion.fixStopSeq == bus.currentStopSeq &&
             motion.fixAtStop == bus.atStop
         ? motion.fixSpeed
         : bus.speed;
+    if (speed <= _mapIconStopKmh) return 0;
+
+    if (!bus.atStop && motion != null && stopsList.length >= 2) {
+      final index = stopsList.indexWhere((s) => s.seq == motion.stopSeq);
+      if (index >= 0 && index + 1 < stopsList.length) {
+        final here = stopsList[index];
+        final next = stopsList[index + 1];
+        if (here.lat != 0.0 && next.lat != 0.0) {
+          final length = _segmentMeters(here, next);
+          final cap = _legCap(
+            length,
+            nextIsTerminal: index + 1 == stopsList.length - 1,
+          );
+          final remainingToCap = (cap - motion.traveledMeters).clamp(0.0, length);
+          speed = approachBrakingSpeedKmh(
+            rawSpeedKmh: speed,
+            remainingToCapMeters: remainingToCap,
+            segmentLengthMeters: length,
+          );
+        }
+      }
+    }
     if (speed <= _mapIconStopKmh) return 0;
     return speed;
   }

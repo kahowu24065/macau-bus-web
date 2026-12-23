@@ -200,6 +200,11 @@ class MapStopInfoCard extends StatelessWidget {
                         ? tr('arriving_short')
                         : '${item.etaMinutes}${tr('min_short')}')
                     : null;
+                final headwayLabel = (etaLabel == null &&
+                        item.scheduleHeadway != null &&
+                        item.scheduleHeadway!.isNotEmpty)
+                    ? '${item.scheduleHeadway}${tr('min_short')}'
+                    : null;
                 return Padding(
                   padding: const EdgeInsets.only(right: 6),
                   child: InkWell(
@@ -243,6 +248,16 @@ class MapStopInfoCard extends StatelessWidget {
                                 color: Colors.amber.shade700,
                                 fontSize: easyRead ? 12 : 10.5,
                                 fontWeight: FontWeight.w700,
+                              ),
+                            ),
+                          ] else if (headwayLabel != null) ...[
+                            const SizedBox(width: 4),
+                            Text(
+                              headwayLabel,
+                              style: TextStyle(
+                                color: subtleColor,
+                                fontSize: easyRead ? 11.5 : 10,
+                                fontWeight: FontWeight.w600,
                               ),
                             ),
                           ],

@@ -14,7 +14,7 @@ class GpsService {
     LocationController locCtrl, 
     {bool showSnackbar = true} 
   ) {
-    bool wasFollowing = locCtrl.isFollowingUser;
+    bool wasActiveOrLocating = locCtrl.isFollowingUser || locCtrl.isLocating;
     bool hasAutoSelected = false; 
     
     // 🌟 即時讀取語言設定，確保獲取最新狀態
@@ -26,7 +26,7 @@ class GpsService {
     }
 
     locCtrl.toggleLocationTracking((loc) {
-      if (!wasFollowing && !hasAutoSelected) {
+      if (!wasActiveOrLocating && !hasAutoSelected) {
         hasAutoSelected = true; 
         final res = busCtrl.findNearestStop(loc);
         
@@ -34,7 +34,7 @@ class GpsService {
           busCtrl.selectStop(res['seq']);
           busCtrl.fetchBusETA();
           
-          if (allowSnack) {
+          if (allowSnack && context.mounted) {
             // 💡 1. 提取靜態 UI 翻譯
             String stopMsg = langCtrl.tr('auto_selected_stop');
             String distMsg = langCtrl.tr('distance_approx');
@@ -66,10 +66,17 @@ class GpsService {
           }
         }
       }
-    });
-
-    if (allowSnack) {
-      if (!wasFollowing) {
+    }).then((_) {
+      if (!allowSnack || !context.mounted) return;
+      if (wasActiveOrLocating) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          RouteLiquidGlassNavStyle.snackBar(
+            context: context,
+            content: Text(langCtrl.tr('gps_tracking_off')),
+            duration: const Duration(seconds: 2),
+          ),
+        );
+      } else if (locCtrl.isFollowingUser && !hasAutoSelected) {
         ScaffoldMessenger.of(context).showSnackBar(
           RouteLiquidGlassNavStyle.snackBar(
             context: context,
@@ -78,15 +85,18 @@ class GpsService {
             duration: const Duration(seconds: 2),
           ),
         );
-      } else {
-        ScaffoldMessenger.of(context).showSnackBar(
-          RouteLiquidGlassNavStyle.snackBar(
-            context: context,
-            content: Text(langCtrl.tr('gps_tracking_off')),
-            duration: const Duration(seconds: 2),
-          ),
-        );
       }
-    }
+    }).catchError((Object err) {
+      debugPrint('GPS toggle error: $err');
+      if (!allowSnack || !context.mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        RouteLiquidGlassNavStyle.snackBar(
+          context: context,
+          content: Text(langCtrl.tr('gps_tracking_off')),
+          backgroundColor: Colors.redAccent,
+          duration: const Duration(seconds: 2),
+        ),
+      );
+    });
   }
 }

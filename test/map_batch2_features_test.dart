@@ -20,6 +20,7 @@ import 'package:macau_bus_app/models/nearby_stop.dart';
 import 'package:macau_bus_app/services/bus_api_service.dart';
 import 'package:macau_bus_app/services/open_data_config.dart';
 import 'package:macau_bus_app/utils/map_route_congestion.dart';
+import 'package:macau_bus_app/utils/map_segment_reference.dart';
 import 'package:macau_bus_app/views/screens/bus_route_screen.dart';
 import 'package:macau_bus_app/views/screens/map_screen.dart';
 import 'package:macau_bus_app/views/widgets/map_route_progress_strip.dart';
@@ -425,6 +426,8 @@ void main() {
         'map_transfer_routes',
         'map_transfer_loading',
         'map_switch_route_hint',
+        'min_short',
+        'arriving_short',
       ];
       for (final lang in ['zh', 'zhHans', 'pt', 'en']) {
         final dict = AppTranslations.data[lang];
@@ -435,6 +438,41 @@ void main() {
           expect(val!.trim(), isNotEmpty, reason: 'Empty $key for $lang');
         }
       }
+    });
+
+    test('approach braking keeps mid-segment speed intact and smoothly tapers near stop cap', () {
+      // Mid-segment (200m left on 400m segment): unchanged
+      expect(
+        approachBrakingSpeedKmh(
+          rawSpeedKmh: 36,
+          remainingToCapMeters: 200,
+          segmentLengthMeters: 400,
+        ),
+        36,
+      );
+      // Inside final 60m braking zone (15m left): sqrt(15/60) = 0.5 -> 18 km/h
+      expect(
+        approachBrakingSpeedKmh(
+          rawSpeedKmh: 36,
+          remainingToCapMeters: 15,
+          segmentLengthMeters: 400,
+        ),
+        closeTo(18.0, 0.01),
+      );
+      // At cap (<= 2m): drops cleanly to 0
+      expect(
+        approachBrakingSpeedKmh(
+          rawSpeedKmh: 36,
+          remainingToCapMeters: 1.5,
+          segmentLengthMeters: 400,
+        ),
+        0,
+      );
+      // Soft approach cap eases smoothly and never exceeds cap
+      final eased = softApproachCapMeters(390, 400, brakeZoneMeters: 55);
+      expect(eased, lessThan(390));
+      expect(eased, greaterThan(345));
+      expect(softApproachCapMeters(600, 400, brakeZoneMeters: 55), lessThanOrEqualTo(400));
     });
 
     testWidgets(
