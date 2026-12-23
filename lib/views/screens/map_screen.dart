@@ -15,14 +15,18 @@ import '../../controllers/navigation_controller.dart';
 import '../../controllers/language_controller.dart';
 import '../../models/bus.dart';
 import '../../models/bus_stop.dart';
+import '../../models/nearby_stop.dart';
+import '../../services/bus_api_service.dart';
 import '../../utils/bus_marker_bearing.dart';
 import '../../utils/easy_read_access.dart';
 import '../../utils/easy_read_arrival.dart';
+import '../../utils/map_route_congestion.dart';
 import '../../utils/stop_arrival_summary.dart';
 import '../../models/itinerary.dart';
 import '../../services/gps_service.dart';
 import '../../utils/route_result_helper.dart'; // 🌟 引入共用工具
 import '../widgets/map_basemap.dart';
+import '../widgets/map_route_progress_strip.dart';
 import '../widgets/map_stop_info_card.dart';
 import '../widgets/map_tile_attribution.dart';
 import '../widgets/routing_bottom_sheet.dart';
@@ -116,11 +120,23 @@ class _MapScreenState extends State<MapScreen> {
   MapTileCredit _tileCredit =
       kIsWeb ? MapTileCredit.mierune : MapTileCredit.openFreeMap;
 
+  static const double _nearbyMinZoom = 14.5;
+
   bool _stopCardDismissed = false;
   String? _followedBusLicense;
   DateTime? _lastFollowMoveAt;
   LatLng? _lastFollowTarget;
   bool _showWalkRadius = false;
+  bool _showProgressStrip = false;
+  bool _showTrafficColors = false;
+  bool _showNearbyStops = false;
+  List<NearbyStopInfo> _nearbyStops = const [];
+  bool _loadingNearbyStops = false;
+  String _lastNearbyKey = '';
+  Timer? _nearbyDebounceTimer;
+  String _lastTransferKey = '';
+  List<TransferRouteInfo> _transferRoutes = const [];
+  bool _loadingTransfers = false;
   int _alertCycleIndex = 0;
   String _lastRouteDirKey = '';
   final Map<String, dynamic> _stopWarningCache = {};
@@ -146,7 +162,26 @@ class _MapScreenState extends State<MapScreen> {
       _openBusLicense = null;
       _followedBusLicense = null;
       _lastFollowTarget = null;
+      _lastTransferKey = '';
+      _transferRoutes = const [];
+      _loadingTransfers = false;
+      _lastNearbyKey = '';
       _stopCardDismissed = !widget.autoOpenSelectedStopCard;
+      if (_showNearbyStops) {
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (!mounted || !_showNearbyStops) return;
+          final locCtrl = context.read<LocationController>();
+          final center = locCtrl.userLocation ??
+              (_mapReady
+                  ? _mapController.camera.center
+                  : const LatLng(22.1987, 113.5439));
+          _scheduleNearbyRefresh(
+            center: center,
+            excludeRoute: _busCtrl.currentRoute,
+            immediate: true,
+          );
+        });
+      }
     }
 
     if (_followedBusLicense != null) {
@@ -222,6 +257,7 @@ class _MapScreenState extends State<MapScreen> {
   @override
   void dispose() {
     _tileKickTimer?.cancel();
+    _nearbyDebounceTimer?.cancel();
     _busCtrl.removeListener(_onBusStateChanged);
     _navCtrl.removeListener(_onNavChanged);
     super.dispose();
@@ -903,6 +939,7 @@ class _MapScreenState extends State<MapScreen> {
       );
     }
 
+    final double effectiveZoom = _labelZoom ?? initialZoom;
     final List<Marker> stopLabelMarkers = shouldHideOriginalRoute
         ? const []
         : _buildStopNameLabelMarkers(
@@ -910,11 +947,27 @@ class _MapScreenState extends State<MapScreen> {
             langCtrl: langCtrl,
             isDark: isDark,
             easyRead: easyRead,
-            effectiveZoom: _labelZoom ?? initialZoom,
+            effectiveZoom: effectiveZoom,
             nearestStopSeq: nearestStopSeq,
           );
 
     final showLiveArrivals = busCtrl.showLiveArrivals;
+    final List<ColoredRouteSegment> congestionSegments = buildCongestionSegments(
+      enabled: _showTrafficColors && !shouldHideOriginalRoute && showLiveArrivals,
+      isDataStale: busCtrl.isEtaStale || busCtrl.lastEtaFetchFailed,
+      routeLines: busCtrl.gpxRouteLines,
+      stops: busCtrl.stopsList,
+      buses: busCtrl.allBusesList,
+    );
+    final List<Marker> nearbyMarkers = _buildNearbyStopMarkers(
+      busCtrl: busCtrl,
+      langCtrl: langCtrl,
+      isDark: isDark,
+      easyRead: easyRead,
+      shouldHideOriginalRoute: shouldHideOriginalRoute,
+      effectiveZoom: effectiveZoom,
+    );
+
     var actualMapBusCount = 0;
     if (!shouldHideOriginalRoute && showLiveArrivals) {
       for (final bus in busCtrl.allBusesList) {
@@ -1157,6 +1210,9 @@ class _MapScreenState extends State<MapScreen> {
       busCtrl: busCtrl,
       shouldHideOriginalRoute: shouldHideOriginalRoute,
     );
+    if (showStopCard && selectedStop != null) {
+      _ensureTransferRoutesLoaded(selectedStop, busCtrl, langCtrl);
+    }
     final StopArrivalSummary? stopSummary = showStopCard
         ? buildStopArrivalSummary(
             busCtrl,
@@ -1172,6 +1228,14 @@ class _MapScreenState extends State<MapScreen> {
     final followedBus = showLiveArrivals && !shouldHideOriginalRoute
         ? _findFollowedBus()
         : null;
+    final showTrafficLegend = _showTrafficColors &&
+        !shouldHideOriginalRoute &&
+        showLiveArrivals &&
+        !busCtrl.isEtaStale &&
+        !busCtrl.lastEtaFetchFailed;
+    final showNearbyZoomHint = _showNearbyStops &&
+        !shouldHideOriginalRoute &&
+        effectiveZoom < _nearbyMinZoom;
 
     return PopScope(
       canPop: widget.onClose == null,
@@ -1373,6 +1437,17 @@ class _MapScreenState extends State<MapScreen> {
                           _labelRotation = rotation;
                           needsRebuild = true;
                         }
+                        if (_showNearbyStops &&
+                            !shouldHideOriginalRoute &&
+                            zoom >= _nearbyMinZoom &&
+                            locCtrl.userLocation == null &&
+                            (_isUserPanSource(event.source) ||
+                                event is MapEventMoveEnd)) {
+                          _scheduleNearbyRefresh(
+                            center: _mapController.camera.center,
+                            excludeRoute: busCtrl.currentRoute,
+                          );
+                        }
                         if (needsRebuild && mounted) setState(() {});
                       },
                       onTap: (tapPosition, point) {
@@ -1432,7 +1507,7 @@ class _MapScreenState extends State<MapScreen> {
                           polylines: [
                             if (navCtrl.otpNavigationPolylines.isNotEmpty)
                               ...navCtrl.otpNavigationPolylines
-                            else if (!shouldHideOriginalRoute)
+                            else if (!shouldHideOriginalRoute) ...[
                               for (final line in busCtrl.gpxRouteLines)
                                 if (line.length >= 2)
                                   Polyline(
@@ -1441,8 +1516,17 @@ class _MapScreenState extends State<MapScreen> {
                                     color:
                                         const Color.fromARGB(255, 114, 0, 162),
                                   ),
+                              for (final seg in congestionSegments)
+                                Polyline(
+                                  points: seg.points,
+                                  strokeWidth: 5.5,
+                                  color: seg.color,
+                                ),
+                            ],
                           ],
                         ),
+                      if (nearbyMarkers.isNotEmpty)
+                        MarkerLayer(markers: nearbyMarkers),
                       MarkerLayer(markers: stopMarkers),
                       if (stopLabelMarkers.isNotEmpty)
                         MarkerLayer(markers: stopLabelMarkers),
@@ -1464,7 +1548,10 @@ class _MapScreenState extends State<MapScreen> {
                     child: MapTileAttribution(credit: _tileCredit),
                   ),
                   if (!isPicking &&
-                      (alertStops.isNotEmpty || followedBus != null))
+                      (alertStops.isNotEmpty ||
+                          followedBus != null ||
+                          showTrafficLegend ||
+                          showNearbyZoomHint))
                     Positioned(
                       top: 34,
                       left: 12,
@@ -1490,6 +1577,26 @@ class _MapScreenState extends State<MapScreen> {
                               isDark: isDark,
                               easyRead: easyRead,
                             ),
+                          if (showTrafficLegend) ...[
+                            if (alertStops.isNotEmpty || followedBus != null)
+                              const SizedBox(height: 6),
+                            _buildTrafficLegendPill(
+                              langCtrl: langCtrl,
+                              isDark: isDark,
+                              easyRead: easyRead,
+                            ),
+                          ],
+                          if (showNearbyZoomHint) ...[
+                            if (alertStops.isNotEmpty ||
+                                followedBus != null ||
+                                showTrafficLegend)
+                              const SizedBox(height: 6),
+                            _buildNearbyZoomHintPill(
+                              langCtrl: langCtrl,
+                              isDark: isDark,
+                              easyRead: easyRead,
+                            ),
+                          ],
                         ],
                       ),
                     ),
@@ -1619,6 +1726,112 @@ class _MapScreenState extends State<MapScreen> {
                               Column(
                                 mainAxisSize: MainAxisSize.min,
                                 children: [
+                                  if (!shouldHideOriginalRoute &&
+                                      showLiveArrivals) ...[
+                                    FloatingActionButton.small(
+                                      key: const ValueKey('traffic-colors-fab'),
+                                      heroTag: 'traffic_colors_fab',
+                                      tooltip:
+                                          langCtrl.tr('map_traffic_toggle'),
+                                      backgroundColor: _showTrafficColors
+                                          ? Colors.orange.shade700
+                                          : (isDark
+                                              ? const Color(0xFF2A2A2A)
+                                              : Colors.white),
+                                      onPressed: () {
+                                        setState(() {
+                                          _showTrafficColors =
+                                              !_showTrafficColors;
+                                        });
+                                      },
+                                      child: Icon(
+                                        Icons.traffic,
+                                        color: _showTrafficColors
+                                            ? Colors.white
+                                            : Colors.orange.shade700,
+                                      ),
+                                    ),
+                                    const SizedBox(height: 8),
+                                  ],
+                                  if (!shouldHideOriginalRoute) ...[
+                                    FloatingActionButton.small(
+                                      key: const ValueKey('nearby-stops-fab'),
+                                      heroTag: 'nearby_stops_fab',
+                                      tooltip: langCtrl
+                                          .tr('map_nearby_stops_toggle'),
+                                      backgroundColor: _showNearbyStops
+                                          ? Colors.teal
+                                          : (isDark
+                                              ? const Color(0xFF2A2A2A)
+                                              : Colors.white),
+                                      onPressed: () {
+                                        final next = !_showNearbyStops;
+                                        setState(() {
+                                          _showNearbyStops = next;
+                                          if (!next) {
+                                            _nearbyStops = const [];
+                                            _loadingNearbyStops = false;
+                                            _lastNearbyKey = '';
+                                          }
+                                        });
+                                        if (next) {
+                                          final center = locCtrl.userLocation ??
+                                              (_mapReady
+                                                  ? _mapController.camera.center
+                                                  : mapCenter);
+                                          _scheduleNearbyRefresh(
+                                            center: center,
+                                            excludeRoute: busCtrl.currentRoute,
+                                            immediate: true,
+                                          );
+                                        }
+                                      },
+                                      child: _showNearbyStops &&
+                                              _loadingNearbyStops
+                                          ? const SizedBox(
+                                              width: 16,
+                                              height: 16,
+                                              child: CircularProgressIndicator(
+                                                strokeWidth: 2,
+                                                color: Colors.white,
+                                              ),
+                                            )
+                                          : Icon(
+                                              Icons.transfer_within_a_station,
+                                              color: _showNearbyStops
+                                                  ? Colors.white
+                                                  : Colors.teal,
+                                            ),
+                                    ),
+                                    const SizedBox(height: 8),
+                                  ],
+                                  if (!shouldHideOriginalRoute &&
+                                      busCtrl.stopsList.length >= 2) ...[
+                                    FloatingActionButton.small(
+                                      key: const ValueKey('progress-strip-fab'),
+                                      heroTag: 'progress_strip_fab',
+                                      tooltip:
+                                          langCtrl.tr('map_progress_toggle'),
+                                      backgroundColor: _showProgressStrip
+                                          ? Colors.amber
+                                          : (isDark
+                                              ? const Color(0xFF2A2A2A)
+                                              : Colors.white),
+                                      onPressed: () {
+                                        setState(() {
+                                          _showProgressStrip =
+                                              !_showProgressStrip;
+                                        });
+                                      },
+                                      child: Icon(
+                                        Icons.linear_scale,
+                                        color: _showProgressStrip
+                                            ? Colors.black
+                                            : Colors.amber,
+                                      ),
+                                    ),
+                                    const SizedBox(height: 8),
+                                  ],
                                   if (locCtrl.userLocation != null &&
                                       !isPicking &&
                                       (!navCtrl.isPlanningRoute ||
@@ -1719,6 +1932,14 @@ class _MapScreenState extends State<MapScreen> {
                               isNearestStop: nearestStopSeq != null &&
                                   selectedStop.seq == nearestStopSeq,
                               walkingDistance: walkingDistance,
+                              transferRoutes: _transferRoutes,
+                              isLoadingTransfers: _loadingTransfers,
+                              onSelectTransferRoute: (item) => _switchToRoute(
+                                item.route,
+                                item.dir,
+                                item.seq,
+                                busCtrl,
+                              ),
                               onClose: () {
                                 setState(() => _stopCardDismissed = true);
                               },
@@ -1758,6 +1979,30 @@ class _MapScreenState extends State<MapScreen> {
                                 busCtrl: busCtrl,
                                 cache: _stopWarningCache,
                               ),
+                            ),
+                          ),
+                        if (_showProgressStrip &&
+                            !shouldHideOriginalRoute &&
+                            !isPicking &&
+                            busCtrl.stopsList.length >= 2)
+                          Padding(
+                            padding: const EdgeInsets.fromLTRB(10, 0, 10, 8),
+                            child: MapRouteProgressStrip(
+                              stops: busCtrl.stopsList,
+                              buses: busCtrl.allBusesList,
+                              selectedStopSeq: busCtrl.selectedStopSeq,
+                              boardingStopSeq: busCtrl.boardingStopSeq,
+                              alightingStopSeq: busCtrl.alightingStopSeq,
+                              showLiveArrivals: showLiveArrivals,
+                              showRouteNotices: busCtrl.showRouteNotices,
+                              isDark: isDark,
+                              easyRead: easyRead,
+                              langCode: langCtrl.currentLanguage,
+                              onSelectStop: (stop) =>
+                                  _selectStopFromMap(stop, busCtrl),
+                              onCollapse: () {
+                                setState(() => _showProgressStrip = false);
+                              },
                             ),
                           ),
                         if (!isPicking &&
@@ -1959,6 +2204,447 @@ class _MapScreenState extends State<MapScreen> {
                     fontSize: easyRead ? 13 : 11,
                     fontWeight: FontWeight.w800,
                   ),
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  void _scheduleNearbyRefresh({
+    required LatLng center,
+    required String excludeRoute,
+    bool immediate = false,
+  }) {
+    final key =
+        '${(center.latitude * 1000).round()}_${(center.longitude * 1000).round()}_${excludeRoute.toUpperCase()}';
+    if (!immediate && key == _lastNearbyKey) return;
+    _nearbyDebounceTimer?.cancel();
+    if (immediate) {
+      unawaited(
+        _refreshNearbyStops(
+          center: center,
+          excludeRoute: excludeRoute,
+          key: key,
+        ),
+      );
+    } else {
+      _nearbyDebounceTimer = Timer(const Duration(milliseconds: 350), () {
+        if (!mounted || !_showNearbyStops) return;
+        unawaited(
+          _refreshNearbyStops(
+            center: center,
+            excludeRoute: excludeRoute,
+            key: key,
+          ),
+        );
+      });
+    }
+  }
+
+  Future<void> _refreshNearbyStops({
+    required LatLng center,
+    required String excludeRoute,
+    required String key,
+  }) async {
+    _lastNearbyKey = key;
+    if (mounted) {
+      setState(() => _loadingNearbyStops = true);
+    }
+    final list = await BusApiService.fetchNearbyStops(
+      lat: center.latitude,
+      lng: center.longitude,
+      radius: 500,
+      excludeRoute: excludeRoute,
+    );
+    if (!mounted || !_showNearbyStops || _lastNearbyKey != key) return;
+    setState(() {
+      _nearbyStops = list;
+      _loadingNearbyStops = false;
+    });
+  }
+
+  void _ensureTransferRoutesLoaded(
+    BusStop stop,
+    BusController busCtrl,
+    LanguageController langCtrl,
+  ) {
+    final cleanCode = stop.code.trim().toUpperCase();
+    if (cleanCode.isEmpty) {
+      if (_lastTransferKey.isNotEmpty || _transferRoutes.isNotEmpty) {
+        _lastTransferKey = '';
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (!mounted) return;
+          setState(() {
+            _transferRoutes = const [];
+            _loadingTransfers = false;
+          });
+        });
+      }
+      return;
+    }
+    final key =
+        '$cleanCode|${busCtrl.currentRoute.toUpperCase()}|${langCtrl.currentLanguage}';
+    if (key == _lastTransferKey) return;
+    _lastTransferKey = key;
+    WidgetsBinding.instance.addPostFrameCallback((_) async {
+      if (!mounted || _lastTransferKey != key) return;
+      setState(() {
+        _loadingTransfers = true;
+        _transferRoutes = const [];
+      });
+      final routes = await BusApiService.fetchStopRoutes(
+        cleanCode,
+        includeEta: true,
+        lang: langCtrl.currentLanguage,
+        excludeRoute: busCtrl.currentRoute,
+      );
+      if (!mounted || _lastTransferKey != key) return;
+      setState(() {
+        _transferRoutes = routes;
+        _loadingTransfers = false;
+      });
+    });
+  }
+
+  void _switchToRoute(
+    String route,
+    int dir,
+    int? targetSeq,
+    BusController busCtrl,
+  ) {
+    final cleanRoute = route.trim().toUpperCase();
+    if (cleanRoute.isEmpty) return;
+    setState(() {
+      _followedBusLicense = null;
+      _openBusLicense = null;
+      _lastFollowTarget = null;
+      _stopCardDismissed = false;
+      _lastTransferKey = '';
+      _transferRoutes = const [];
+      _loadingTransfers = false;
+      _lastNearbyKey = '';
+    });
+    busCtrl.currentDirection = dir;
+    busCtrl.setRoute(cleanRoute);
+    if (targetSeq != null && targetSeq > 0) {
+      busCtrl.selectedStopSeq = targetSeq;
+    }
+    _navCtrl.clearNavigation();
+    unawaited(busCtrl.fetchStops());
+  }
+
+  List<Marker> _buildNearbyStopMarkers({
+    required BusController busCtrl,
+    required LanguageController langCtrl,
+    required bool isDark,
+    required bool easyRead,
+    required bool shouldHideOriginalRoute,
+    required double effectiveZoom,
+  }) {
+    if (!_showNearbyStops ||
+        shouldHideOriginalRoute ||
+        effectiveZoom < _nearbyMinZoom ||
+        _nearbyStops.isEmpty) {
+      return const [];
+    }
+
+    final currentCodes = busCtrl.stopsList
+        .map((s) => s.code.trim().toUpperCase())
+        .where((c) => c.isNotEmpty)
+        .toSet();
+    final double pinSize = easyRead ? 26 : 22;
+
+    return _nearbyStops
+        .where((s) => !currentCodes.contains(s.code.trim().toUpperCase()))
+        .map((stop) {
+          return Marker(
+            point: LatLng(stop.lat, stop.lng),
+            width: pinSize + 8,
+            height: pinSize + 8,
+            alignment: Alignment.center,
+            child: GestureDetector(
+              key: ValueKey('nearby-stop-${stop.code}'),
+              onTap: () => _showNearbyStopSheet(
+                stop,
+                busCtrl,
+                langCtrl,
+                isDark,
+                easyRead,
+              ),
+              child: Container(
+                width: pinSize,
+                height: pinSize,
+                alignment: Alignment.center,
+                decoration: BoxDecoration(
+                  color: Colors.teal.shade600,
+                  shape: BoxShape.circle,
+                  border: Border.all(color: Colors.white, width: 2),
+                  boxShadow: const [
+                    BoxShadow(color: Colors.black38, blurRadius: 3),
+                  ],
+                ),
+                child: Icon(
+                  Icons.directions_bus,
+                  color: Colors.white,
+                  size: easyRead ? 14 : 12,
+                ),
+              ),
+            ),
+          );
+        })
+        .toList(growable: false);
+  }
+
+  void _showNearbyStopSheet(
+    NearbyStopInfo stop,
+    BusController busCtrl,
+    LanguageController langCtrl,
+    bool isDark,
+    bool easyRead,
+  ) {
+    final tr = langCtrl.tr;
+    final localizedName = stop.getLocalizedName(langCtrl.currentLanguage);
+    showModalBottomSheet(
+      context: context,
+      backgroundColor: isDark ? const Color(0xFF1E1E1E) : Colors.white,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+      ),
+      builder: (sheetCtx) {
+        return SafeArea(
+          child: Padding(
+            key: const ValueKey('nearby-stop-sheet'),
+            padding: const EdgeInsets.fromLTRB(16, 12, 16, 18),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Center(
+                  child: Container(
+                    width: 40,
+                    height: 4,
+                    margin: const EdgeInsets.only(bottom: 14),
+                    decoration: BoxDecoration(
+                      color: Colors.grey.shade600,
+                      borderRadius: BorderRadius.circular(2),
+                    ),
+                  ),
+                ),
+                Row(
+                  children: [
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 8,
+                        vertical: 4,
+                      ),
+                      decoration: BoxDecoration(
+                        color: Colors.teal.withValues(alpha: 0.16),
+                        borderRadius: BorderRadius.circular(8),
+                      ),
+                      child: Text(
+                        stop.code,
+                        style: TextStyle(
+                          color: isDark ? Colors.tealAccent : Colors.teal.shade800,
+                          fontSize: easyRead ? 13 : 11.5,
+                          fontWeight: FontWeight.w800,
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Text(
+                        localizedName,
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          color: isDark ? Colors.white : Colors.black87,
+                          fontSize: easyRead ? 18 : 16,
+                          fontWeight: FontWeight.w800,
+                        ),
+                      ),
+                    ),
+                    Text(
+                      '${stop.distance}m',
+                      style: TextStyle(
+                        color: isDark ? Colors.white60 : Colors.black54,
+                        fontSize: easyRead ? 13 : 12,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 6),
+                Text(
+                  '${tr('map_nearby_stop_routes')} · ${tr('map_switch_route_hint')}',
+                  style: TextStyle(
+                    color: isDark ? Colors.white60 : Colors.black54,
+                    fontSize: easyRead ? 13 : 11.5,
+                  ),
+                ),
+                const SizedBox(height: 12),
+                ConstrainedBox(
+                  constraints: const BoxConstraints(maxHeight: 240),
+                  child: SingleChildScrollView(
+                    child: Wrap(
+                      spacing: 8,
+                      runSpacing: 8,
+                      children: stop.routes.map((item) {
+                        return ActionChip(
+                          key: ValueKey('nearby-route-${item.route}-${item.dir}'),
+                          avatar: const Icon(
+                            Icons.directions_bus,
+                            size: 16,
+                            color: Colors.amber,
+                          ),
+                          backgroundColor: isDark
+                              ? const Color(0xFF2C2C30)
+                              : const Color(0xFFF3F4F6),
+                          label: Text(
+                            item.direction.isNotEmpty
+                                ? '${item.route} → ${item.direction}'
+                                : item.route,
+                            style: TextStyle(
+                              color: isDark ? Colors.white : Colors.black87,
+                              fontSize: easyRead ? 14 : 12.5,
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                          onPressed: () {
+                            Navigator.pop(sheetCtx);
+                            _switchToRoute(
+                              item.route,
+                              item.dir,
+                              item.seq,
+                              busCtrl,
+                            );
+                          },
+                        );
+                      }).toList(growable: false),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        );
+      },
+    );
+  }
+
+  Widget _buildTrafficLegendPill({
+    required LanguageController langCtrl,
+    required bool isDark,
+    required bool easyRead,
+  }) {
+    final tr = langCtrl.tr;
+    final textColor = isDark ? Colors.white : Colors.black87;
+    return Material(
+      key: const ValueKey('map-traffic-legend'),
+      color: isDark
+          ? const Color(0xD91E1E22)
+          : Colors.white.withValues(alpha: 0.92),
+      borderRadius: BorderRadius.circular(14),
+      elevation: 3,
+      child: Padding(
+        padding: EdgeInsets.symmetric(
+          horizontal: easyRead ? 12 : 9,
+          vertical: easyRead ? 6 : 4,
+        ),
+        child: Wrap(
+          crossAxisAlignment: WrapCrossAlignment.center,
+          spacing: 8,
+          runSpacing: 2,
+          children: [
+            Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                const Icon(Icons.traffic, size: 13, color: Colors.orange),
+                const SizedBox(width: 4),
+                Text(
+                  tr('map_traffic_legend'),
+                  style: TextStyle(
+                    color: textColor,
+                    fontSize: easyRead ? 12 : 10.5,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+              ],
+            ),
+            _legendDot(const Color(0xFF22C55E), '≥18', textColor, easyRead),
+            _legendDot(
+              Colors.orangeAccent,
+              tr('map_traffic_slow'),
+              textColor,
+              easyRead,
+            ),
+            _legendDot(
+              Colors.redAccent,
+              tr('map_traffic_congested'),
+              textColor,
+              easyRead,
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _legendDot(Color color, String label, Color textColor, bool easyRead) {
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Container(
+          width: 8,
+          height: 8,
+          decoration: BoxDecoration(color: color, shape: BoxShape.circle),
+        ),
+        const SizedBox(width: 3),
+        Text(
+          label,
+          style: TextStyle(
+            color: textColor,
+            fontSize: easyRead ? 11.5 : 10,
+            fontWeight: FontWeight.w600,
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildNearbyZoomHintPill({
+    required LanguageController langCtrl,
+    required bool isDark,
+    required bool easyRead,
+  }) {
+    return Material(
+      key: const ValueKey('map-nearby-zoom-hint'),
+      color: isDark
+          ? const Color(0xD91E1E22)
+          : Colors.white.withValues(alpha: 0.92),
+      borderRadius: BorderRadius.circular(14),
+      elevation: 3,
+      child: Padding(
+        padding: EdgeInsets.symmetric(
+          horizontal: easyRead ? 12 : 9,
+          vertical: easyRead ? 6 : 4,
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const Icon(Icons.zoom_in, size: 14, color: Colors.teal),
+            const SizedBox(width: 5),
+            Flexible(
+              child: Text(
+                langCtrl.tr('map_nearby_zoom_hint'),
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  color: isDark ? Colors.white : Colors.black87,
+                  fontSize: easyRead ? 12.5 : 11,
+                  fontWeight: FontWeight.w700,
                 ),
               ),
             ),
