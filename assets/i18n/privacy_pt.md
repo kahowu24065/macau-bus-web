@@ -12,6 +12,14 @@ Para fornecer serviços precisos de navegação de autocarros e planeamento de v
 
     • **Retenção de Dados**: Os seus dados de localização são utilizados apenas para cálculos em tempo real. Esta aplicação não rastreará, registará ou armazenará a sua trajetória de movimento pessoal nos nossos servidores a longo prazo. O posicionamento em tempo real terminará assim que desativar a função de localização ou sair da aplicação.
 
+2. **Tempos de Viagem Anónimos (Opcional, Desativado por Predefinição)**:
+
+    • **Consentimento Voluntário**: Esta funcionalidade é estritamente opcional (desativada por predefinição) e só é ativada após o seu consentimento explícito nas Definições.
+
+    • **Dados Enviados**: Quando ativada durante uma viagem de autocarro com localização ativa (ou no alarme de saída), a aplicação identifica as paragens localmente no seu dispositivo e envia apenas o tempo anónimo entre paragens consecutivas (número da rota, direção e segundos) para melhorar as previsões de chegada. **Nunca enviamos a sua identidade, conta, ID do dispositivo ou percursos GPS completos.** Cada viagem utiliza um código temporário aleatório.
+
+    • **Paragem Automática ao Sair**: O registo pára automaticamente assim que sai do autocarro (desvio da rota, velocidade de caminhada, paragem prolongada, chegada ao terminal, disparo do alarme de saída ou encerramento da aplicação). Pode desativar esta opção a qualquer momento nas Definições.
+
 **2. Serviços de Terceiros e Rastreio de Publicidade**
 
 Para manter o funcionamento e manutenção diária desta aplicação, integrámos os seguintes fornecedores de serviços de terceiros, que podem recolher identificadores de dispositivos para fornecer as funções correspondentes:

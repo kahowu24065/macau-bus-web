@@ -3,6 +3,7 @@ import 'package:geolocator/geolocator.dart';
 import 'package:provider/provider.dart';
 
 import '../../controllers/bus_controller.dart';
+import '../../controllers/crowd_eta_controller.dart';
 import '../../controllers/language_controller.dart';
 import '../../controllers/location_controller.dart';
 import '../../models/bus_stop.dart';
@@ -213,11 +214,21 @@ class StopAlarmHelper {
       return;
     }
 
+    CrowdEtaController? crowdCtrl;
+    try {
+      crowdCtrl = hostContext.read<CrowdEtaController>();
+    } catch (_) {
+      crowdCtrl = null;
+    }
+
     busCtrl.setAlightingStop(stop.seq);
     try {
       await locCtrl.trackForAlighting(
         (loc) {
-          busCtrl.checkAlightingAlarm(loc);
+          final fired = busCtrl.checkAlightingAlarm(loc);
+          if (fired) {
+            crowdCtrl?.onAlightingAlarmFired();
+          }
         },
         background: action == AlightingPermissionAction.ready,
       );

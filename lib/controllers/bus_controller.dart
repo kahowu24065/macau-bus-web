@@ -1562,11 +1562,11 @@ class BusController extends ChangeNotifier {
     }
   }
 
-  void checkAlightingAlarm(LatLng? userLocation) {
-    if (alightingStopSeq == null || userLocation == null || stopsList.isEmpty) return;
+  bool checkAlightingAlarm(LatLng? userLocation) {
+    if (alightingStopSeq == null || userLocation == null || stopsList.isEmpty) return false;
 
     int stopIdx = stopsList.indexWhere((s) => s.seq == alightingStopSeq);
-    if (stopIdx == -1) return;
+    if (stopIdx == -1) return false;
 
     double lat = stopsList[stopIdx].lat;
     double lng = stopsList[stopIdx].lng;
@@ -1603,8 +1603,10 @@ class BusController extends ChangeNotifier {
         NotificationService.showAlarm(pendingAlarmTitle!, pendingAlarmBody!);
         alightingStopSeq = null; 
         notifyListeners();
+        return true;
       }
     }
+    return false;
   }
 
   Future<void> fetchBusETA({bool isAutoRefresh = false}) async {

@@ -15,6 +15,7 @@ import '../../controllers/purchase_controller.dart';
 import '../../controllers/theme_controller.dart';
 import '../../controllers/location_controller.dart';
 import '../../controllers/bus_controller.dart';
+import '../../controllers/crowd_eta_controller.dart';
 import '../../controllers/background_controller.dart';
 import '../../controllers/language_controller.dart';
 import '../../controllers/navigation_controller.dart';
@@ -517,12 +518,87 @@ class _SettingsScreenState extends State<SettingsScreen> {
     );
   }
 
+  Future<void> _handleCrowdEtaToggle(
+    BuildContext context,
+    bool nextValue,
+    bool isDark,
+    LanguageController langCtrl,
+    CrowdEtaController crowdCtrl,
+  ) async {
+    if (!nextValue) {
+      await crowdCtrl.setEnabled(false);
+      return;
+    }
+    final agreed = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        backgroundColor: isDark ? const Color(0xFF161618) : Colors.white,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+        title: Row(
+          children: [
+            const Icon(Icons.directions_bus_outlined, color: Colors.amber),
+            const SizedBox(width: 8),
+            Expanded(
+              child: Text(
+                langCtrl.tr('crowd_eta_consent_title'),
+                style: TextStyle(
+                  color: isDark ? Colors.white : Colors.black,
+                  fontWeight: FontWeight.bold,
+                  fontSize: 17,
+                ),
+              ),
+            ),
+          ],
+        ),
+        content: SingleChildScrollView(
+          child: Text(
+            langCtrl.tr('crowd_eta_consent_body'),
+            style: TextStyle(
+              color: isDark ? const Color(0xFFD1D1D6) : Colors.black87,
+              fontSize: 14,
+              height: 1.5,
+            ),
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: Text(
+              langCtrl.tr('cancel'),
+              style: TextStyle(color: _readable, fontSize: 15),
+            ),
+          ),
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, true),
+            child: Text(
+              langCtrl.tr('crowd_eta_consent_agree'),
+              style: const TextStyle(
+                color: Colors.amber,
+                fontSize: 15,
+                fontWeight: FontWeight.bold,
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+    if (agreed == true) {
+      await crowdCtrl.setEnabled(true);
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final themeCtrl = context.watch<ThemeController>();
     final locCtrl = context.watch<LocationController>();
     final busCtrl = context.watch<BusController>();
+    CrowdEtaController? crowdCtrl;
+    try {
+      crowdCtrl = context.watch<CrowdEtaController>();
+    } catch (_) {
+      crowdCtrl = null;
+    }
     final purchaseCtrl = context.watch<PurchaseController>();
     final bgCtrl = context.watch<BackgroundController>();
     final langCtrl = context.watch<LanguageController>();
@@ -726,6 +802,24 @@ class _SettingsScreenState extends State<SettingsScreen> {
                             thumbColor: isDark ? Colors.black : Colors.white,
                           ),
                         ),
+                        if (crowdCtrl != null)
+                          _buildTile(
+                            icon: Icons.directions_bus_outlined,
+                            title: langCtrl.tr('crowd_eta_title'),
+                            subtitle: langCtrl.tr('crowd_eta_desc'),
+                            isDark: isDark,
+                            trailing: _settingsSwitch(
+                              value: crowdCtrl.enabled,
+                              isDark: isDark,
+                              onChanged: (val) => _handleCrowdEtaToggle(
+                                context,
+                                val,
+                                isDark,
+                                langCtrl,
+                                crowdCtrl!,
+                              ),
+                            ),
+                          ),
                         _buildTile(
                           icon: Icons.bolt_outlined, title: langCtrl.tr('simple_mode_off'), subtitle: langCtrl.tr('simple_mode_desc_off'), isDark: isDark,
                           trailing: CupertinoSwitch(
