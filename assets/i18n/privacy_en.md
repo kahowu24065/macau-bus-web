@@ -12,6 +12,14 @@ To provide accurate bus navigation and travel planning services, this applicatio
 
     • **Data Retention**: Your location data is only used for real-time calculation. This application will not track, record, or store your personal movement trajectory on our servers long-term. Real-time positioning will terminate once you turn off the location feature or exit the application.
 
+2. **Anonymous Crowdsourced Travel Time (Optional, Off by Default)**:
+
+    • **Opt-In Consent**: This feature is strictly optional (off by default) and is only enabled after you explicitly consent and turn it on in Settings.
+
+    • **What Is Sent**: When enabled while you are using location on a bus ride (or using an alighting reminder), the app matches bus stops locally on your device and sends only anonymous "route number, direction, and stop-to-stop duration in seconds" to improve arrival accuracy. **We never upload your identity, account, device ID, or raw GPS tracks.** Each ride uses a freshly generated ephemeral random session token that cannot be linked back to you.
+
+    • **Automatic Stop After Alighting**: Recording stops automatically as soon as you alight (leave the bus route, switch to walking speed, remain stationary, reach the terminus, trigger an alighting alarm, or leave the app). You can disable this feature anytime in Settings.
+
 **2. Third-Party Services and Advertising Tracking**
 
 To maintain the daily operation and maintenance of this application, we have integrated the following third-party service providers, which may collect device identifiers to provide corresponding functions:

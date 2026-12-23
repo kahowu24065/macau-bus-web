@@ -11,6 +11,7 @@ import 'theme/easy_read_theme.dart';
 import 'views/widgets/easy_read_tap_haptics.dart';
 import 'views/widgets/preserve_chrome.dart';
 import 'controllers/bus_controller.dart';
+import 'controllers/crowd_eta_controller.dart';
 import 'controllers/location_controller.dart';
 import 'controllers/navigation_controller.dart';
 import 'controllers/keyboard_controller.dart'; // 🌟 匯入新 Controller
@@ -48,6 +49,7 @@ void main() async {
         ChangeNotifierProvider(create: (_) => EasyReadModeController()),
         ChangeNotifierProvider(create: (_) => BusController()),
         ChangeNotifierProvider(create: (_) => LocationController()),
+        ChangeNotifierProvider(create: (_) => CrowdEtaController()),
         ChangeNotifierProvider(create: (_) => NavigationController()),
         ChangeNotifierProvider(create: (_) => PurchaseController()),
         ChangeNotifierProvider(create: (_) => KeyboardController()), // 🌟 註冊全局鍵盤狀態

@@ -6,6 +6,7 @@ import 'package:url_launcher/url_launcher.dart';
 import '../widgets/fit_marquee_text.dart'; // 🌟 走馬燈（只在超出寬度時滾動）
 
 import '../../controllers/bus_controller.dart';
+import '../../controllers/crowd_eta_controller.dart';
 import '../../controllers/location_controller.dart';
 import '../../controllers/navigation_controller.dart';
 import '../../services/gps_service.dart';
@@ -35,9 +36,10 @@ class BusRouteScreen extends StatefulWidget {
   State<BusRouteScreen> createState() => _BusRouteScreenState();
 }
 String _lastFetchedLang = '';
-class _BusRouteScreenState extends State<BusRouteScreen> {
+class _BusRouteScreenState extends State<BusRouteScreen> with WidgetsBindingObserver {
   late BusController _busCtrl;
   late LocationController _locCtrl;
+  CrowdEtaController? _crowdCtrl;
   final ScrollController _listScrollController = ScrollController();
   final GlobalKey _selectedStopKey = GlobalKey();
   
@@ -49,8 +51,14 @@ class _BusRouteScreenState extends State<BusRouteScreen> {
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     _busCtrl = context.read<BusController>();
     _locCtrl = context.read<LocationController>();
+    try {
+      _crowdCtrl = context.read<CrowdEtaController>();
+    } catch (_) {
+      _crowdCtrl = null;
+    }
     
     _busCtrl.addListener(_onBusStateChanged);
     _locCtrl.addListener(_onLocationChanged);
@@ -68,6 +76,15 @@ class _BusRouteScreenState extends State<BusRouteScreen> {
         _fetchRouteAlerts(_busCtrl.currentRoute);
       }
     });
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.paused || state == AppLifecycleState.detached) {
+      _crowdCtrl?.onAppBackgrounded(
+        hasActiveAlightingAlarm: _busCtrl.alightingStopSeq != null,
+      );
+    }
   }
 
   Future<void> _fetchRouteAlerts(String route) async {
@@ -100,8 +117,28 @@ class _BusRouteScreenState extends State<BusRouteScreen> {
   }
 
   void _onLocationChanged() {
-    if (mounted) {
-      _busCtrl.checkAlightingAlarm(_locCtrl.userLocation);
+    if (!mounted) return;
+    final loc = _locCtrl.userLocation;
+    final alarmFired = _busCtrl.checkAlightingAlarm(loc);
+    if (alarmFired) {
+      _crowdCtrl?.onAlightingAlarmFired();
+      return;
+    }
+    if (loc != null &&
+        _locCtrl.isFollowingUser &&
+        _crowdCtrl != null &&
+        _crowdCtrl!.enabled &&
+        _busCtrl.currentRoute.isNotEmpty &&
+        _busCtrl.stopsList.length >= 2) {
+      _crowdCtrl!.handleLocationUpdate(
+        point: loc,
+        speedMps: _locCtrl.lastSpeedMps,
+        timestamp: _locCtrl.lastLocationTimestamp ?? DateTime.now(),
+        route: _busCtrl.currentRoute,
+        dir: _busCtrl.currentDirection.toString(),
+        stops: _busCtrl.stopsList,
+        polyline: _busCtrl.gpxRoutePoints.length >= 2 ? _busCtrl.gpxRoutePoints : null,
+      );
     }
   }
 
@@ -145,6 +182,7 @@ class _BusRouteScreenState extends State<BusRouteScreen> {
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     _busCtrl.removeListener(_onBusStateChanged);
     _locCtrl.removeListener(_onLocationChanged);
     _listScrollController.dispose();

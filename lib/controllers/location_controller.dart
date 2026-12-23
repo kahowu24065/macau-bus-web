@@ -7,6 +7,8 @@ import 'package:latlong2/latlong.dart';
 class LocationController extends ChangeNotifier {
   LatLng? userLocation;
   double userHeading = 0.0;
+  double lastSpeedMps = -1.0;
+  DateTime? lastLocationTimestamp;
   bool isLocating = false;
   bool isFollowingUser = false;
   StreamSubscription<Position>? _positionStream;
@@ -107,6 +109,8 @@ class LocationController extends ChangeNotifier {
   void _updateLocation(Position position) {
     userLocation = LatLng(position.latitude, position.longitude);
     if (position.heading > 0) userHeading = position.heading;
+    lastSpeedMps = position.speed.isFinite ? position.speed : -1.0;
+    lastLocationTimestamp = position.timestamp;
     notifyListeners();
   }
 }
