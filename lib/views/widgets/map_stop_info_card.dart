@@ -6,13 +6,15 @@ import '../../constants/feature_flags.dart';
 import '../../controllers/bus_controller.dart';
 import '../../controllers/language_controller.dart';
 import '../../models/bus_stop.dart';
+import '../../models/nearby_stop.dart';
 import '../../utils/stop_arrival_summary.dart';
 
 /// Compact bottom card shown on [MapScreen] for the currently selected stop.
 ///
 /// Displays stop metadata, alert banner (if any), up to 3 approaching buses
 /// via [buildStopArrivalSummary], headway insight, data freshness, straight-line
-/// walking estimate (when location is available), and quick actions.
+/// walking estimate (when location is available), optional transfer routes,
+/// and quick actions.
 class MapStopInfoCard extends StatelessWidget {
   const MapStopInfoCard({
     super.key,
@@ -31,6 +33,9 @@ class MapStopInfoCard extends StatelessWidget {
     required this.onToggleFavorite,
     required this.onOpenTimetable,
     required this.onOpenWarning,
+    this.transferRoutes = const [],
+    this.isLoadingTransfers = false,
+    this.onSelectTransferRoute,
   });
 
   final BusStop stop;
@@ -48,6 +53,9 @@ class MapStopInfoCard extends StatelessWidget {
   final VoidCallback onToggleFavorite;
   final VoidCallback onOpenTimetable;
   final VoidCallback onOpenWarning;
+  final List<TransferRouteInfo> transferRoutes;
+  final bool isLoadingTransfers;
+  final ValueChanged<TransferRouteInfo>? onSelectTransferRoute;
 
   @override
   Widget build(BuildContext context) {
@@ -60,7 +68,7 @@ class MapStopInfoCard extends StatelessWidget {
     final titleColor = isDark ? Colors.white : Colors.black87;
     final subtleColor = isDark ? Colors.white70 : Colors.black54;
 
-    final maxHeight = easyRead ? 300.0 : 240.0;
+    final maxHeight = easyRead ? 330.0 : 270.0;
 
     return ConstrainedBox(
       key: const ValueKey('map-stop-info-card'),
@@ -124,6 +132,10 @@ class MapStopInfoCard extends StatelessWidget {
                     const SizedBox(height: 6),
                     _buildFreshnessRow(tr, subtleColor),
                   ],
+                  if (isLoadingTransfers || transferRoutes.isNotEmpty) ...[
+                    const SizedBox(height: 8),
+                    _buildTransferRoutesSection(tr, subtleColor),
+                  ],
                   const SizedBox(height: 8),
                   _buildQuickActions(
                     tr: tr,
@@ -138,6 +150,109 @@ class MapStopInfoCard extends StatelessWidget {
           ),
         ),
       ),
+    );
+  }
+
+  Widget _buildTransferRoutesSection(
+    String Function(String) tr,
+    Color subtleColor,
+  ) {
+    return Column(
+      key: const ValueKey('map-stop-transfer-section'),
+      crossAxisAlignment: CrossAxisAlignment.start,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Row(
+          children: [
+            Icon(Icons.swap_horiz, size: easyRead ? 16 : 14, color: subtleColor),
+            const SizedBox(width: 4),
+            Text(
+              tr('map_transfer_routes'),
+              style: TextStyle(
+                color: subtleColor,
+                fontSize: easyRead ? 13 : 11.5,
+                fontWeight: FontWeight.w700,
+              ),
+            ),
+            if (isLoadingTransfers && transferRoutes.isEmpty) ...[
+              const SizedBox(width: 6),
+              Text(
+                tr('map_transfer_loading'),
+                style: TextStyle(
+                  color: subtleColor,
+                  fontSize: easyRead ? 12 : 10.5,
+                ),
+              ),
+            ],
+          ],
+        ),
+        if (transferRoutes.isNotEmpty) ...[
+          const SizedBox(height: 5),
+          SingleChildScrollView(
+            scrollDirection: Axis.horizontal,
+            child: Row(
+              children: transferRoutes.take(12).map((item) {
+                final etaLabel = item.etaMinutes != null
+                    ? (item.etaMinutes! <= 0
+                        ? tr('arriving_short')
+                        : '${item.etaMinutes}${tr('min_short')}')
+                    : null;
+                return Padding(
+                  padding: const EdgeInsets.only(right: 6),
+                  child: InkWell(
+                    key: ValueKey('map-transfer-${item.route}-${item.dir}'),
+                    borderRadius: BorderRadius.circular(10),
+                    onTap: onSelectTransferRoute == null
+                        ? null
+                        : () => onSelectTransferRoute!(item),
+                    child: Container(
+                      padding: EdgeInsets.symmetric(
+                        horizontal: easyRead ? 10 : 8,
+                        vertical: easyRead ? 5 : 3.5,
+                      ),
+                      decoration: BoxDecoration(
+                        color: isDark
+                            ? Colors.white.withValues(alpha: 0.10)
+                            : Colors.black.withValues(alpha: 0.06),
+                        borderRadius: BorderRadius.circular(10),
+                        border: Border.all(
+                          color: item.samePole
+                              ? Colors.tealAccent.withValues(alpha: 0.55)
+                              : (isDark ? Colors.white24 : Colors.black26),
+                        ),
+                      ),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Text(
+                            item.route,
+                            style: TextStyle(
+                              color: isDark ? Colors.white : Colors.black87,
+                              fontSize: easyRead ? 13.5 : 12,
+                              fontWeight: FontWeight.w800,
+                            ),
+                          ),
+                          if (etaLabel != null) ...[
+                            const SizedBox(width: 4),
+                            Text(
+                              etaLabel,
+                              style: TextStyle(
+                                color: Colors.amber.shade700,
+                                fontSize: easyRead ? 12 : 10.5,
+                                fontWeight: FontWeight.w700,
+                              ),
+                            ),
+                          ],
+                        ],
+                      ),
+                    ),
+                  ),
+                );
+              }).toList(growable: false),
+            ),
+          ),
+        ],
+      ],
     );
   }
 

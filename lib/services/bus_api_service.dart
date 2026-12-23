@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'package:http/http.dart' as http;
 import '../models/bus_stop.dart';
 import '../models/bus.dart';
+import '../models/nearby_stop.dart';
 import '../utils/bus_eta_estimate.dart';
 import 'package:flutter/foundation.dart';
 import '../config/api_config.dart';
@@ -270,5 +271,111 @@ class BusApiService {
       debugPrint('searchRoutes Error: $e');
     }
     return [];
+  }
+
+  static final _ResettableClient _directory = _ResettableClient();
+  static final Map<String, ({DateTime ts, List<NearbyStopInfo> data})> _nearbyCache = {};
+  static final Map<String, ({DateTime ts, List<TransferRouteInfo> data})> _stopRoutesCache = {};
+
+  @visibleForTesting
+  static Future<List<NearbyStopInfo>> Function({
+    required double lat,
+    required double lng,
+    int radius,
+    String? excludeRoute,
+  })? debugFetchNearbyStops;
+
+  @visibleForTesting
+  static Future<List<TransferRouteInfo>> Function(
+    String stopCode, {
+    bool includeEta,
+    String lang,
+    String? excludeRoute,
+  })? debugFetchStopRoutes;
+
+  static Future<List<NearbyStopInfo>> fetchNearbyStops({
+    required double lat,
+    required double lng,
+    int radius = 500,
+    String? excludeRoute,
+  }) async {
+    final override = debugFetchNearbyStops;
+    if (override != null) {
+      return override(lat: lat, lng: lng, radius: radius, excludeRoute: excludeRoute);
+    }
+    final ex = (excludeRoute ?? '').trim().toUpperCase();
+    // Quantize to ~50m grid for cache reuse while panning near the same area.
+    final key = '${(lat * 2000).round()}_${(lng * 2000).round()}_${radius}_$ex';
+    final cached = _nearbyCache[key];
+    if (cached != null && DateTime.now().difference(cached.ts).inSeconds < 90) {
+      return cached.data;
+    }
+    try {
+      final query = '/stops/nearby?lat=${lat.toStringAsFixed(5)}&lng=${lng.toStringAsFixed(5)}&radius=$radius&limit=40${ex.isNotEmpty ? '&excludeRoute=${Uri.encodeQueryComponent(ex)}' : ''}';
+      final res = await _get(_directory, query, timeout: const Duration(seconds: 6));
+      if (res.statusCode == 200 && !res.body.trimLeft().startsWith('<')) {
+        final json = jsonDecode(res.body);
+        if (json is Map && json['success'] == true && json['data'] is List) {
+          final list = (json['data'] as List)
+              .whereType<Map<String, dynamic>>()
+              .map(NearbyStopInfo.fromJson)
+              .where((s) => s.lat.abs() > 1 && s.lng.abs() > 1)
+              .toList(growable: false);
+          _nearbyCache[key] = (ts: DateTime.now(), data: list);
+          if (_nearbyCache.length > 40) _nearbyCache.remove(_nearbyCache.keys.first);
+          return list;
+        }
+      }
+    } catch (e) {
+      debugPrint('fetchNearbyStops Error: $e');
+    }
+    return cached?.data ?? const [];
+  }
+
+  static Future<List<TransferRouteInfo>> fetchStopRoutes(
+    String stopCode, {
+    bool includeEta = true,
+    String lang = 'zh',
+    String? excludeRoute,
+  }) async {
+    final cleanCode = stopCode.trim().toUpperCase();
+    if (cleanCode.isEmpty) return const [];
+    final override = debugFetchStopRoutes;
+    if (override != null) {
+      return override(
+        cleanCode,
+        includeEta: includeEta,
+        lang: lang,
+        excludeRoute: excludeRoute,
+      );
+    }
+    final ex = (excludeRoute ?? '').trim().toUpperCase();
+    final key = '$cleanCode|$ex|$lang|${includeEta ? 1 : 0}';
+    final cached = _stopRoutesCache[key];
+    if (cached != null && DateTime.now().difference(cached.ts).inSeconds < 15) {
+      return cached.data;
+    }
+    try {
+      final query = '/stop-routes?code=${Uri.encodeQueryComponent(cleanCode)}&includeEta=${includeEta ? 1 : 0}&lang=${Uri.encodeQueryComponent(lang)}${ex.isNotEmpty ? '&excludeRoute=${Uri.encodeQueryComponent(ex)}' : ''}';
+      final res = await _get(_directory, query, timeout: const Duration(seconds: 5));
+      if (res.statusCode == 200 && !res.body.trimLeft().startsWith('<')) {
+        final json = jsonDecode(res.body);
+        if (json is Map && json['success'] == true && json['routes'] is List) {
+          final list = (json['routes'] as List)
+              .whereType<Map<String, dynamic>>()
+              .map(TransferRouteInfo.fromJson)
+              .where((r) => r.route.isNotEmpty)
+              .toList(growable: false);
+          _stopRoutesCache[key] = (ts: DateTime.now(), data: list);
+          if (_stopRoutesCache.length > 80) {
+            _stopRoutesCache.remove(_stopRoutesCache.keys.first);
+          }
+          return list;
+        }
+      }
+    } catch (e) {
+      debugPrint('fetchStopRoutes Error: $e');
+    }
+    return cached?.data ?? const [];
   }
 }
