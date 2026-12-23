@@ -67,7 +67,7 @@ class _MapTileAttributionState extends State<MapTileAttribution> {
       child: Padding(
         padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 3),
         child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 260),
+          constraints: const BoxConstraints(maxWidth: 320),
           child: Text.rich(
             TextSpan(
               style: style,

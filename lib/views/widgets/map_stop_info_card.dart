@@ -68,7 +68,10 @@ class MapStopInfoCard extends StatelessWidget {
     final titleColor = isDark ? Colors.white : Colors.black87;
     final subtleColor = isDark ? Colors.white70 : Colors.black54;
 
-    final maxHeight = easyRead ? 330.0 : 270.0;
+    final screenHeight = MediaQuery.sizeOf(context).height;
+    final maxHeight = easyRead
+        ? (screenHeight * 0.50).clamp(360.0, 460.0)
+        : (screenHeight * 0.44).clamp(320.0, 395.0);
 
     return ConstrainedBox(
       key: const ValueKey('map-stop-info-card'),
@@ -102,9 +105,9 @@ class MapStopInfoCard extends StatelessWidget {
             child: SingleChildScrollView(
               padding: EdgeInsets.fromLTRB(
                 14,
-                easyRead ? 12 : 10,
-                10,
-                easyRead ? 12 : 10,
+                easyRead ? 14 : 12,
+                12,
+                easyRead ? 15 : 13,
               ),
               child: Column(
                 mainAxisSize: MainAxisSize.min,
@@ -118,14 +121,14 @@ class MapStopInfoCard extends StatelessWidget {
                     tr: tr,
                   ),
                   if (walkingDistance != null) ...[
-                    const SizedBox(height: 4),
+                    const SizedBox(height: 5),
                     _buildWalkingRow(walkingDistance!, subtleColor, tr),
                   ],
                   if (showAlert) ...[
-                    const SizedBox(height: 8),
+                    const SizedBox(height: 9),
                     _buildAlertBanner(tr),
                   ],
-                  const SizedBox(height: 8),
+                  const SizedBox(height: 9),
                   _buildArrivalsSection(tr, subtleColor),
                   if (busCtrl.showLiveArrivals) ...[
                     _buildHeadwayRow(tr, subtleColor),
@@ -133,10 +136,10 @@ class MapStopInfoCard extends StatelessWidget {
                     _buildFreshnessRow(tr, subtleColor),
                   ],
                   if (isLoadingTransfers || transferRoutes.isNotEmpty) ...[
-                    const SizedBox(height: 8),
+                    const SizedBox(height: 9),
                     _buildTransferRoutesSection(tr, subtleColor),
                   ],
-                  const SizedBox(height: 8),
+                  const SizedBox(height: 10),
                   _buildQuickActions(
                     tr: tr,
                     hasBoarding: hasBoarding,
