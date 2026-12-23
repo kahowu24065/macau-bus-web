@@ -221,6 +221,8 @@ class AppTranslations {
       'map_transfer_routes': '轉乘路線',
       'map_transfer_loading': '載入轉乘路線...',
       'map_switch_route_hint': '點按路線即可切換',
+      'min_short': '分',
+      'arriving_short': '即將到站',
       'map_at_stop_badge': '到站中',
     },
     'zhHans': {
@@ -427,6 +429,8 @@ class AppTranslations {
       'map_transfer_routes': '换乘路线',
       'map_transfer_loading': '加载换乘路线...',
       'map_switch_route_hint': '点按路线即可切换',
+      'min_short': '分',
+      'arriving_short': '即将到站',
       'map_at_stop_badge': '到站中',
     },
     'pt': {
@@ -633,6 +637,8 @@ class AppTranslations {
       'map_transfer_routes': 'Correspondências',
       'map_transfer_loading': 'A carregar correspondências...',
       'map_switch_route_hint': 'Toque numa rota para mudar',
+      'min_short': ' min',
+      'arriving_short': 'A chegar',
       'map_at_stop_badge': 'Na paragem',
     },
     'en': {
@@ -839,6 +845,8 @@ class AppTranslations {
       'map_transfer_routes': 'Transfers',
       'map_transfer_loading': 'Loading transfers...',
       'map_switch_route_hint': 'Tap a route to switch',
+      'min_short': ' min',
+      'arriving_short': 'Now',
       'map_at_stop_badge': 'At stop',
     },
   };

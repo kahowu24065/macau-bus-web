@@ -194,6 +194,38 @@ double catchUpMeters({
   return gapMeters * s;
 }
 
+/// Smoothly decelerate into [cap] over the final [brakeZoneMeters] so a bus
+/// icon eases into a stop instead of slamming into [cap] at full cruise speed.
+double softApproachCapMeters(
+  double meters,
+  double cap, {
+  double brakeZoneMeters = 55.0,
+}) {
+  if (meters <= 0 || cap <= 0) return 0;
+  if (brakeZoneMeters <= 0) return meters > cap ? cap : meters;
+  return _softCapMeters(meters, cap, brakeZoneMeters);
+}
+
+/// Kinematic constant-deceleration speed taper ($v = v_0 \sqrt{d / d_0}$) as a
+/// bus enters the final approach zone before the next stop. Outside the braking
+/// zone, returns [rawSpeedKmh] unchanged.
+double approachBrakingSpeedKmh({
+  required double rawSpeedKmh,
+  required double remainingToCapMeters,
+  required double segmentLengthMeters,
+  double maxBrakeZoneMeters = 60.0,
+}) {
+  if (!rawSpeedKmh.isFinite || rawSpeedKmh <= 0) return 0;
+  if (!segmentLengthMeters.isFinite || segmentLengthMeters < 80.0) {
+    return rawSpeedKmh;
+  }
+  final zone = math.min(maxBrakeZoneMeters, segmentLengthMeters * 0.25);
+  if (zone <= 0 || remainingToCapMeters >= zone) return rawSpeedKmh;
+  if (remainingToCapMeters <= 2.0) return 0;
+  final ratio = (remainingToCapMeters / zone).clamp(0.0, 1.0);
+  return rawSpeedKmh * math.sqrt(ratio);
+}
+
 /// Icon metres along the leg.
 ///
 /// [origin] is where the icon already was. [curveAtFix] / [curveNow] are the
@@ -207,6 +239,7 @@ double glideMeters({
   double catchUpMinSeconds = 10,
   double catchUpAverageMps = 3.5,
   required double cap,
+  double brakeZoneMeters = 0.0,
 }) {
   var progress = curveNow - curveAtFix;
   if (progress < 0) progress = 0;
@@ -218,6 +251,13 @@ double glideMeters({
     averageMps: catchUpAverageMps,
   );
   var meters = origin + caught + progress;
+  if (brakeZoneMeters > 0) {
+    meters = softApproachCapMeters(
+      meters,
+      cap,
+      brakeZoneMeters: brakeZoneMeters,
+    );
+  }
   if (meters < origin) meters = origin;
   if (meters > cap) meters = cap;
   if (meters < 0) meters = 0;

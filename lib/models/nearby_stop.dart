@@ -8,6 +8,7 @@ class TransferRouteInfo {
   final int? etaMinutes;
   final String? status;
   final bool etaCached;
+  final String? scheduleHeadway;
 
   const TransferRouteInfo({
     required this.route,
@@ -18,6 +19,7 @@ class TransferRouteInfo {
     this.etaMinutes,
     this.status,
     this.etaCached = false,
+    this.scheduleHeadway,
   });
 
   factory TransferRouteInfo.fromJson(Map<String, dynamic> json) {
@@ -33,6 +35,7 @@ class TransferRouteInfo {
     final etaInt = rawEta is num
         ? rawEta.round()
         : (rawEta != null ? int.tryParse(rawEta.toString()) : null);
+    final rawHw = json['scheduleHeadway']?.toString().trim();
     return TransferRouteInfo(
       route: (json['route'] ?? '').toString().trim().toUpperCase(),
       dir: dirInt,
@@ -42,6 +45,7 @@ class TransferRouteInfo {
       etaMinutes: etaInt,
       status: json['status']?.toString(),
       etaCached: json['etaCached'] == true,
+      scheduleHeadway: (rawHw != null && rawHw.isNotEmpty) ? rawHw : null,
     );
   }
 }
