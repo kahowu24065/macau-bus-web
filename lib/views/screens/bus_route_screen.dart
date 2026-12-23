@@ -8,29 +8,25 @@ import '../widgets/fit_marquee_text.dart'; // 🌟 走馬燈（只在超出寬�
 import '../../controllers/bus_controller.dart';
 import '../../controllers/location_controller.dart';
 import '../../controllers/navigation_controller.dart';
-import 'package:geolocator/geolocator.dart';
 import '../../services/gps_service.dart';
-import '../../services/alighting_location_service.dart';
-import '../../utils/alighting_location.dart'; 
 import '../../services/bus_api_service.dart';
 import '../../services/open_data_config.dart';
-import '../../utils/boarding_alert_schedule.dart';
-import '../../utils/bus_eta_estimate.dart';
-import '../../models/bus.dart';
+import '../../models/bus_stop.dart';
 import '../../controllers/background_controller.dart';
 import '../widgets/glowing_badge.dart';
 import '../widgets/blinking_warning_icon.dart';
 import '../../controllers/language_controller.dart';
-import '../widgets/route_liquid_glass_nav.dart';
 import '../../constants/app_translations.dart';
 import '../../constants/feature_flags.dart';
 import '../../services/arrival_speaker.dart';
 import '../../theme/easy_read_theme.dart';
 import '../../utils/easy_read_access.dart';
 import '../../utils/easy_read_arrival.dart';
-import '../screens/easy_read_more_screen.dart';
+import '../../utils/stop_arrival_summary.dart';
 import '../widgets/fare_dialog.dart';
 import '../widgets/preserve_chrome.dart';
+import '../widgets/stop_alarm_helper.dart';
+import '../widgets/stop_warning_helper.dart';
 import '../widgets/timetable_dialog.dart';
 
 class BusRouteScreen extends StatefulWidget {
@@ -94,155 +90,12 @@ class _BusRouteScreenState extends State<BusRouteScreen> {
     return stop.hasAlert == true;
   }
 
-  Future<void> _openStopWarning(dynamic stop) async {
-    if (EasyReadAccess.enabled(context, listen: false)) {
-      final langCtrl = context.read<LanguageController>();
-      final stopCode = stop.code?.toString() ?? '';
-      final stopName = stop.getLocalizedName(langCtrl.currentLanguage);
-      if (!mounted) return;
-      await Navigator.of(context).push(
-        MaterialPageRoute(
-          builder: (_) => StopDetourDetailPage(
-            stopCode: stopCode,
-            stopName: stopName,
-          ),
-        ),
-      );
-      return;
-    }
-
-    final alertUrl = stop.alertUrl?.toString() ?? '';
-    final stopCode = stop.code?.toString().trim().toUpperCase() ?? '';
-
-    if (alertUrl.isNotEmpty && alertUrl != 'internal_api_call' && !alertUrl.startsWith('internal')) {
-      final url = Uri.tryParse(alertUrl);
-      if (url != null && await canLaunchUrl(url)) {
-        await launchUrl(url, mode: LaunchMode.externalApplication);
-        return;
-      }
-    }
-
-    if (!mounted) return;
-
-    final isDark = Theme.of(context).brightness == Brightness.dark;
-    final langCtrl = context.read<LanguageController>();
-    final localizedStopName = stop.getLocalizedName(langCtrl.currentLanguage);
-    final cacheKey = '${_busCtrl.currentRoute}_${stopCode}_${langCtrl.currentLanguage}';
-
-    final easyRead = EasyReadAccess.enabled(context, listen: false);
-    if (!easyRead) {
-      showDialog(
-        context: context,
-        barrierDismissible: false,
-        builder: (ctx) => const Center(child: CircularProgressIndicator(color: Colors.amber)),
-      );
-    }
-
-    Map<String, dynamic>? info;
-
-    try {
-      if (_stopWarningCache.containsKey(cacheKey)) {
-        info = _stopWarningCache[cacheKey]; 
-      } else {
-        info = await BusApiService.fetchStopDetour(
-          route: _busCtrl.currentRoute,
-          stationCode: stopCode,
-          lang: langCtrl.currentLanguage,
-        );
-        if (info != null) {
-          _stopWarningCache[cacheKey] = info;
-        }
-      }
-    } catch (e) {
-      debugPrint('獲取車站官方通告失敗: $e');
-    }
-
-    if (mounted && !easyRead) {
-      Navigator.of(context).pop(); 
-    }
-
-    if (!mounted) return;
-
-    showDialog(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        backgroundColor: isDark ? const Color(0xFF2A2A2A) : Colors.white,
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-        title: Row(
-          children: [
-            Icon(info != null ? Icons.warning_amber_rounded : Icons.warning_rounded, color: info != null ? Colors.redAccent : Colors.amber, size: 28),
-            const SizedBox(width: 10),
-            Expanded(
-              child: Text(
-                info != null ? (info['title'] ?? langCtrl.tr('route_notice')) : langCtrl.tr('service_warning'),
-                style: TextStyle(color: isDark ? Colors.white : Colors.black, fontSize: 18, fontWeight: FontWeight.bold),
-              ),
-            ),
-          ],
-        ),
-        content: SingleChildScrollView(
-          child: easyRead
-            ? Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    langCtrl.tr('stop_warning_body').replaceAll('@stop', localizedStopName),
-                    softWrap: true,
-                    style: TextStyle(color: isDark ? Colors.white : Colors.black, fontSize: 18, height: 1.4, fontWeight: FontWeight.w700),
-                  ),
-                  if (info != null && info['suspendStops'] != null && (info['suspendStops'] as List).isNotEmpty) ...[
-                    const SizedBox(height: 12),
-                    Text(langCtrl.tr('suspended_stops'), softWrap: true, style: const TextStyle(color: Colors.redAccent, fontWeight: FontWeight.w800, fontSize: 18)),
-                    ...((info['suspendStops'] as List).map((s) => Padding(
-                      padding: const EdgeInsets.only(top: 6),
-                      child: Text('$s', softWrap: true, style: TextStyle(color: isDark ? Colors.white : Colors.black, fontSize: 18, fontWeight: FontWeight.w700)),
-                    ))),
-                  ],
-                ],
-              )
-            : info != null 
-            ? Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    info['time'] ?? '',
-                    style: TextStyle(color: isDark ? Colors.white70 : Colors.black87, fontSize: 14, height: 1.4),
-                  ),
-                  const SizedBox(height: 12),
-                  if (info['suspendStops'] != null && (info['suspendStops'] as List).isNotEmpty) ...[
-                    Text(langCtrl.tr('suspended_stops'), style: const TextStyle(color: Colors.redAccent, fontWeight: FontWeight.bold, fontSize: 14)),
-                    ...((info['suspendStops'] as List).map((s) => Text('• $s', style: TextStyle(color: isDark ? Colors.white70 : Colors.black87, fontSize: 13)))),
-                    const SizedBox(height: 8),
-                  ],
-                  if (info['alternativeStops'] != null && (info['alternativeStops'] as List).isNotEmpty) ...[
-                    Text(langCtrl.tr('temp_alt_stops'), style: const TextStyle(color: Colors.greenAccent, fontWeight: FontWeight.bold, fontSize: 14)),
-                    ...((info['alternativeStops'] as List).map((s) => Text('• $s', style: TextStyle(color: isDark ? Colors.white70 : Colors.black87, fontSize: 13)))),
-                    const SizedBox(height: 8),
-                  ],
-                  if (info['provider'] != null && info['provider'].toString().isNotEmpty) ...[
-                    const Divider(color: Colors.grey),
-                    Text(info['provider'], style: const TextStyle(color: Colors.grey, fontSize: 12)),
-                  ],
-                ],
-              )
-            : Text(
-                langCtrl.tr('stop_warning_body').replaceAll('@stop', localizedStopName), 
-                style: TextStyle(
-                  color: isDark ? Colors.white70 : Colors.black87,
-                  fontSize: 15,
-                  height: 1.4,
-                ),
-              ),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx),
-            child: Text(langCtrl.tr('btn_close'), style: const TextStyle(color: Colors.amber, fontSize: 16, fontWeight: FontWeight.bold)),
-          ),
-        ],
-      ),
+  Future<void> _openStopWarning(BusStop stop) {
+    return StopWarningHelper.openStopWarning(
+      context,
+      stop: stop,
+      busCtrl: _busCtrl,
+      cache: _stopWarningCache,
     );
   }
 
@@ -351,165 +204,13 @@ class _BusRouteScreenState extends State<BusRouteScreen> {
   }
 
   List<Map<String, String>> _getUpcomingBusesInfo(BusController busCtrl, LanguageController langCtrl, {required bool easyRead}) {
-    if (!busCtrl.showLiveArrivals) return [];
-    if (busCtrl.etaData == null && busCtrl.allBusesList.isEmpty) return [];
-    
-    String rawEtaStatus = busCtrl.etaData?['status']?.toString() ?? '';
-    String cleanEta = rawEtaStatus.replaceAll(RegExp(r'[\(（].*?[\)）]'), '').trim();
-    
-    bool hasBusesOnRoad = busCtrl.allBusesList.isNotEmpty;
-
-    bool isTerminalNoService = busCtrl.isNoServiceToday || cleanEta.contains('不設服務');
-    
-    bool endedFromEta = cleanEta.contains('本日服務已結束') ||
-        cleanEta.contains('服務已結束') ||
-        cleanEta.contains('收車') ||
-        cleanEta.contains('尾班車已過') ||
-        cleanEta.toLowerCase().contains('service ended') ||
-        cleanEta.toLowerCase().contains('terminad');
-    bool notStartedFromEta = cleanEta.contains('尚未開始') ||
-        cleanEta.contains('未開始') ||
-        cleanEta.toLowerCase().contains('not started') ||
-        cleanEta.toLowerCase().contains('não iniciado') ||
-        cleanEta.toLowerCase().contains('nao iniciado');
-
-    bool isServiceStopped = busCtrl.isServiceNotStarted ||
-        busCtrl.isServiceEnded ||
-        notStartedFromEta ||
-        endedFromEta;
-
-    // Minutes in etaData / bus.etaMinutes are for one target stop. After a
-    // switch they are cleared until that stop's fetch returns, so 「尚有 N 站」
-    // stays and the previous stop's 「約 N 分鐘」 does not.
-    final minutesReady = busCtrl.etaMinutesForSelectedStop;
-    int? firstBusMins;
-    if (minutesReady) {
-      final minMatch = RegExp(r'(?:約\s*|~\s*)?(\d+)\s*(?:分鐘|mins|min)', caseSensitive: false).firstMatch(cleanEta);
-      if (minMatch != null) {
-        firstBusMins = int.tryParse(minMatch.group(1)!);
-      }
-    }
-
-    String officialPlate = busCtrl.etaData?['busLicense']?.toString() ?? 
-                           busCtrl.etaData?['busPlate']?.toString() ?? 
-                           busCtrl.etaData?['plate']?.toString() ?? '';
-    
-    List<Map<String, String>> upcoming = [];
-    
-    if (busCtrl.selectedStopSeq != null && hasBusesOnRoad) {
-      List<Bus> approachingBuses = busCtrl.allBusesList
-          .where((b) {
-            if (b.currentStopSeq <= 0 || b.currentStopSeq > busCtrl.selectedStopSeq!) {
-              return false;
-            }
-            // Still tagged with this stop after leaving it. The next bus is first.
-            if (b.currentStopSeq == busCtrl.selectedStopSeq && !b.atStop) return false;
-            return true;
-          })
-          .toList();
-      
-      approachingBuses.sort((a, b) => 
-          (busCtrl.selectedStopSeq! - a.currentStopSeq).compareTo(busCtrl.selectedStopSeq! - b.currentStopSeq));
-      
-      int firstBusDiff = -1;
-      int? referenceMinutes = firstBusMins;
-      
-      for (var bus in approachingBuses) {
-        int diff = busCtrl.selectedStopSeq! - bus.currentStopSeq;
-        if (firstBusDiff == -1) firstBusDiff = diff; 
-        String status = '';
-        if (diff > 0) {
-           final bool isFirst = upcoming.isEmpty;
-           final int? estimated = approachingEtaMinutes(
-             busEtaMinutes: minutesReady ? bus.etaMinutes : null,
-             isFirst: isFirst,
-             stopsAway: diff,
-             firstStopsAway: firstBusDiff,
-             firstStatusMinutes: isFirst ? firstBusMins : referenceMinutes,
-           );
-           if (isFirst && estimated != null) referenceMinutes = estimated;
-           final int estimatedMins = estimated ?? 0;
-           
-           if (diff == 1) {
-             status = approachingStatus(
-               easyRead: easyRead,
-               stopsAway: 1,
-               estimatedMins: estimatedMins,
-               tr: langCtrl.tr,
-             );
-           } else {
-             status = approachingStatus(
-               easyRead: easyRead,
-               stopsAway: diff,
-               estimatedMins: estimatedMins,
-               tr: langCtrl.tr,
-             );
-           }
-        } else {
-           status = approachingStatus(
-             easyRead: easyRead,
-             stopsAway: 0,
-             estimatedMins: 0,
-             tr: langCtrl.tr,
-           );
-        }
-        upcoming.add({'status': status, 'plate': bus.busLicense.trim()});
-        if (upcoming.length >= 2) break; 
-      }
-    }
-    
-    if (upcoming.isEmpty) {
-      if (isTerminalNoService) {
-        upcoming.add({'status': langCtrl.tr('no_service_today'), 'plate': ''});
-      } else if (hasBusesOnRoad && isServiceStopped) {
-        upcoming.add({'status': langCtrl.tr('last_bus_departed'), 'plate': ''});
-      } else if (busCtrl.isServiceEnded || endedFromEta) {
-        upcoming.add({'status': langCtrl.tr('service_ended'), 'plate': ''});
-      } else if (busCtrl.isServiceNotStarted || notStartedFromEta) {
-        upcoming.add({'status': langCtrl.tr('service_not_started'), 'plate': ''});
-      } else if (isServiceStopped) {
-        // No timetable match: late night is still yesterday's last bus.
-        upcoming.add({
-          'status': DateTime.now().hour < 4
-              ? langCtrl.tr('service_ended')
-              : langCtrl.tr('service_not_started'),
-          'plate': '',
-        });
-      } else if (busCtrl.etaData != null && !minutesReady) {
-        // Stop switched; wait for this stop's ETA rather than flash the previous status.
-        upcoming.add({'status': langCtrl.tr('click_to_update'), 'plate': ''});
-      } else if (busCtrl.etaData != null) {
-        upcoming.add({
-          'status': cleanEta.isEmpty
-              ? langCtrl.tr('click_to_update')
-              : presentArrivalStatus(
-                  easyRead: easyRead,
-                  status: AppTranslations.localizeEtaStatus(cleanEta, langCtrl.tr),
-                  tr: langCtrl.tr,
-                ),
-          'plate': officialPlate.trim(),
-        });
-      }
-    }
-    
-    bool isStoppedStatus = upcoming.isNotEmpty && 
-        ((upcoming.first['status'] ?? '').contains(langCtrl.tr('service_ended')) || 
-         (upcoming.first['status'] ?? '').contains(langCtrl.tr('service_not_started')) || 
-         (upcoming.first['status'] ?? '').contains(langCtrl.tr('no_service_today')) || 
-         (upcoming.first['status'] ?? '').contains(langCtrl.tr('last_bus_departed')) || 
-         (upcoming.first['status'] ?? '').contains(langCtrl.tr('waiting_at_terminal')) || 
-         (upcoming.first['status'] ?? '').contains('等候總站發車') || 
-         (upcoming.first['status'] ?? '').contains(langCtrl.tr('click_to_update')));
-         
-    if (!isStoppedStatus && upcoming.isNotEmpty && upcoming.length < 2) {
-      if (isServiceStopped) {
-        upcoming.add({'status': langCtrl.tr('last_bus_departed'), 'plate': ''});
-      } else {
-        upcoming.add({'status': langCtrl.tr('waiting_at_terminal'), 'plate': ''});
-      }
-    }
-    
-    return upcoming;
+    final summary = buildStopArrivalSummary(
+      busCtrl,
+      langCtrl.tr,
+      easyRead: easyRead,
+      maxBuses: 2,
+    );
+    return summary.rows.map((r) => r.toLegacyMap()).toList();
   }
 
   /// Select [stop], then speak the arrival the card is showing for that stop.
@@ -614,187 +315,13 @@ class _BusRouteScreenState extends State<BusRouteScreen> {
     return stop.name.toString().trim();
   }
 
-  Future<void> _explainAlightingAlways(BuildContext context, LanguageController langCtrl, bool isDark) {
-    return showDialog<void>(
-      context: context,
-      builder: (dialogCtx) => AlertDialog(
-        backgroundColor: isDark ? const Color(0xFF2A2A2A) : Colors.white,
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-        title: Text(langCtrl.tr('alighting_always_title'), style: TextStyle(color: isDark ? Colors.white : Colors.black, fontSize: 18, fontWeight: FontWeight.bold)),
-        content: Text(langCtrl.tr('alighting_always_desc'), style: TextStyle(color: isDark ? Colors.white70 : Colors.black87, fontSize: 15, height: 1.4)),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(dialogCtx), child: Text(langCtrl.tr('cancel'), style: const TextStyle(color: Colors.grey, fontSize: 16))),
-          TextButton(
-            onPressed: () {
-              Navigator.pop(dialogCtx);
-              Geolocator.openAppSettings();
-            },
-            child: Text(langCtrl.tr('open_settings'), style: const TextStyle(color: Colors.blueAccent, fontSize: 16, fontWeight: FontWeight.bold)),
-          ),
-        ],
-      ),
-    );
-  }
-
-  void _showAlarmBottomSheet(BuildContext context, dynamic stop, BusController busCtrl, LocationController locCtrl, bool isDark) {
-    final hostContext = context;
-    final langCtrl = context.read<LanguageController>();
-    final localizedName = stop.getLocalizedName(langCtrl.currentLanguage);
-    
-    showModalBottomSheet(
-      context: context, backgroundColor: isDark ? const Color(0xFF1E1E1E) : Colors.white, shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(20))),
-      builder: (ctx) {
-        return StatefulBuilder(
-          builder: (BuildContext context, StateSetter setModalState) {
-            bool hasBoarding = busCtrl.boardingStopSeq == stop.seq;
-            bool hasAlighting = busCtrl.alightingStopSeq == stop.seq;
-            return Padding(
-              padding: const EdgeInsets.symmetric(vertical: 20, horizontal: 16),
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Container(width: 40, height: 4, decoration: BoxDecoration(color: Colors.grey[600], borderRadius: BorderRadius.circular(2))),
-                  const SizedBox(height: 16),
-                  Text(langCtrl.tr('set_alarm'), style: const TextStyle(color: Colors.amber, fontSize: 18, fontWeight: FontWeight.bold)),
-                  const SizedBox(height: 8),
-                  Text('${stop.seq}. $localizedName (${stop.code})', style: TextStyle(color: isDark ? Colors.white : Colors.black, fontSize: 16)),
-                  const SizedBox(height: 24),
-                  ListTile(
-                    leading: CircleAvatar(backgroundColor: Colors.amber.withValues(alpha: 0.2), child: const Icon(Icons.directions_bus, color: Colors.amber)),
-                    title: Text(hasBoarding ? langCtrl.tr('cancel_boarding_alarm') : langCtrl.tr('boarding_alarm'), style: TextStyle(color: isDark ? Colors.white : Colors.black, fontWeight: FontWeight.bold)),
-                    subtitle: Text(langCtrl.tr('boarding_alarm_desc'), style: const TextStyle(color: Colors.grey, fontSize: 12)),
-                    trailing: Icon(hasBoarding ? Icons.check_circle : Icons.chevron_right, color: hasBoarding ? Colors.amber : Colors.grey),
-                    onTap: () async {
-                      if (hasBoarding) {
-                        await busCtrl.setBoardingStop(null);
-                        if (context.mounted) Navigator.pop(context);
-                        return;
-                      }
-                      final outcome = await busCtrl.setBoardingStop(stop.seq);
-                      if (!context.mounted) return;
-                      Navigator.pop(context);
-                      final messageKey = outcome.messageKey;
-                      if (messageKey != null && hostContext.mounted) {
-                        final detail = outcome.detail;
-                        final label = detail == null || detail.isEmpty
-                            ? langCtrl.tr(messageKey)
-                            : '${langCtrl.tr(messageKey)} ($detail)';
-                        ScaffoldMessenger.of(hostContext).showSnackBar(
-                          RouteLiquidGlassNavStyle.snackBar(
-                            context: hostContext,
-                            content: Text(label),
-                            backgroundColor: Colors.redAccent,
-                            duration: const Duration(seconds: 4),
-                          ),
-                        );
-                      } else if (outcome.started && outcome.minutes != null && hostContext.mounted) {
-                        ScaffoldMessenger.of(hostContext).showSnackBar(
-                          RouteLiquidGlassNavStyle.snackBar(
-                            context: hostContext,
-                            content: Text(
-                              boardingTrackedAwayBody(
-                                langCtrl.currentLanguage,
-                                outcome.minutes!,
-                              ),
-                            ),
-                            duration: const Duration(seconds: 3),
-                          ),
-                        );
-                      }
-                    },
-                  ),
-                  Divider(height: 1, color: isDark ? Colors.white10 : Colors.black12),
-                  ListTile(
-                    leading: CircleAvatar(backgroundColor: Colors.blueAccent.withValues(alpha: 0.2), child: const Icon(Icons.location_on, color: Colors.blueAccent)),
-                    title: Text(hasAlighting ? langCtrl.tr('cancel_alighting_alarm') : langCtrl.tr('alighting_alarm'), style: TextStyle(color: isDark ? Colors.white : Colors.black, fontWeight: FontWeight.bold)),
-                    subtitle: Text(langCtrl.tr('alighting_alarm_desc'), style: const TextStyle(color: Colors.grey, fontSize: 12)),
-                    trailing: Icon(hasAlighting ? Icons.check_circle : Icons.chevron_right, color: hasAlighting ? Colors.blueAccent : Colors.grey),
-                    onTap: () async {
-                      if (hasAlighting) {
-                        busCtrl.setAlightingStop(null);
-                        if (context.mounted) Navigator.pop(context);
-                        return;
-                      }
-                      if (!locCtrl.isFollowingUser) {
-                        final bool? openGps = await showDialog<bool>(
-                          context: context,
-                          builder: (dialogCtx) => AlertDialog(
-                            backgroundColor: isDark ? const Color(0xFF2A2A2A) : Colors.white, shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-                            title: Row(children: [const Icon(Icons.location_off, color: Colors.redAccent, size: 24), const SizedBox(width: 10), Expanded(child: Text(langCtrl.tr('need_gps'), style: TextStyle(color: isDark ? Colors.white : Colors.black, fontSize: 18, fontWeight: FontWeight.bold)))]),
-                            content: Text(langCtrl.tr('need_gps_desc'), style: TextStyle(color: isDark ? Colors.white70 : Colors.black87, fontSize: 15, height: 1.4)),
-                            actions: [
-                              TextButton(onPressed: () => Navigator.pop(dialogCtx, false), child: Text(langCtrl.tr('cancel'), style: const TextStyle(color: Colors.grey, fontSize: 16))),
-                              TextButton(
-                                onPressed: () => Navigator.pop(dialogCtx, true),
-                                child: Text(langCtrl.tr('open'), style: const TextStyle(color: Colors.blueAccent, fontSize: 16, fontWeight: FontWeight.bold)),
-                              ),
-                            ],
-                          ),
-                        );
-                        if (openGps != true || !context.mounted) return;
-                      }
-                      final decision = await AlightingLocationService.requestForAlightingReminder();
-                      if (!context.mounted) return;
-                      final action = decision.action;
-                      if (action == AlightingPermissionAction.denied) {
-                        Navigator.pop(context);
-                        if (hostContext.mounted) {
-                          ScaffoldMessenger.of(hostContext).showSnackBar(RouteLiquidGlassNavStyle.snackBar(
-                            context: hostContext,
-                            content: Text(langCtrl.tr('gps_failed')),
-                            backgroundColor: Colors.redAccent,
-                          ));
-                        }
-                        return;
-                      }
-                      if (action == AlightingPermissionAction.settingsOnly) {
-                        Navigator.pop(context);
-                        if (hostContext.mounted) {
-                          await _explainAlightingAlways(hostContext, langCtrl, isDark);
-                        }
-                        return;
-                      }
-                      busCtrl.setAlightingStop(stop.seq);
-                      try {
-                        await locCtrl.trackForAlighting(
-                          (loc) { busCtrl.checkAlightingAlarm(loc); },
-                          background: action == AlightingPermissionAction.ready,
-                        );
-                      } catch (_) {
-                        busCtrl.setAlightingStop(null);
-                        if (context.mounted) Navigator.pop(context);
-                        if (hostContext.mounted) {
-                          ScaffoldMessenger.of(hostContext).showSnackBar(RouteLiquidGlassNavStyle.snackBar(
-                            context: hostContext,
-                            content: Text(langCtrl.tr('gps_failed')),
-                            backgroundColor: Colors.redAccent,
-                          ));
-                        }
-                        return;
-                      }
-                      if (!context.mounted) return;
-                      Navigator.pop(context);
-                      if (!hostContext.mounted) return;
-                      if (action == AlightingPermissionAction.foregroundAndSettings) {
-                        await _explainAlightingAlways(hostContext, langCtrl, isDark);
-                        return;
-                      }
-                      if (!EasyReadAccess.enabled(hostContext, listen: false)) {
-                        ScaffoldMessenger.of(hostContext).showSnackBar(RouteLiquidGlassNavStyle.snackBar(
-                          context: hostContext,
-                          content: Text(langCtrl.tr('gps_opened')),
-                          backgroundColor: Colors.green,
-                        ));
-                      }
-                    },
-                  ),
-                  const SizedBox(height: 16),
-                ],
-              ),
-            );
-          }
-        );
-      }
+  void _showAlarmBottomSheet(BuildContext context, BusStop stop, BusController busCtrl, LocationController locCtrl, bool isDark) {
+    StopAlarmHelper.showAlarmBottomSheet(
+      context,
+      stop: stop,
+      busCtrl: busCtrl,
+      locCtrl: locCtrl,
+      isDark: isDark,
     );
   }
 

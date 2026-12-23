@@ -198,7 +198,12 @@ void main() {
                 child: child ?? const SizedBox.shrink(),
               );
             },
-            home: MapScreen(key: ValueKey('$lang-$easyRead-$brightness-$textScale')),
+            // This test asserts bus-pin popup tabs start closed; disable the
+            // auto-opened stop info card so its ETA text is not matched before tap.
+            home: MapScreen(
+              key: ValueKey('$lang-$easyRead-$brightness-$textScale'),
+              autoOpenSelectedStopCard: false,
+            ),
           ),
         ),
       );

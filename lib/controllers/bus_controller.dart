@@ -50,6 +50,9 @@ class BusController extends ChangeNotifier {
   /// still calls [fetchBusETA] immediately.
   static const int etaAutoRefreshSeconds = 10;
 
+  /// Age in seconds after which ETA/bus positions are marked potentially stale.
+  static const int etaStaleThresholdSeconds = 25;
+
   int countdownSeconds = etaAutoRefreshSeconds;
   Timer? _autoRefreshTimer;
   bool _etaInFlight = false;
@@ -62,6 +65,30 @@ class BusController extends ChangeNotifier {
   /// Set on a stop switch so unbound data is not treated as the new stop's
   /// minutes. Cleared only when that stop's fetch is applied.
   bool _etaMinutesStale = false;
+
+  /// Timestamp of the last successful `/bus-eta` response for the active route/direction.
+  DateTime? lastEtaUpdatedAt;
+
+  /// True when the latest `/bus-eta` attempt failed (previous bus positions stay visible).
+  bool lastEtaFetchFailed = false;
+
+  /// Clock hook for deterministic freshness testing.
+  DateTime Function() nowProvider = DateTime.now;
+
+  bool get isEtaInFlight => _etaInFlight;
+
+  int? get etaAgeSeconds {
+    final updatedAt = lastEtaUpdatedAt;
+    if (updatedAt == null) return null;
+    final secs = nowProvider().difference(updatedAt).inSeconds;
+    return secs < 0 ? 0 : secs;
+  }
+
+  bool get isEtaStale {
+    if (lastEtaFetchFailed) return true;
+    final age = etaAgeSeconds;
+    return age != null && age >= etaStaleThresholdSeconds;
+  }
 
   List<String> allRoutesWithDir = [];
   /// Festival / special-service routes (節日特別班次), from the server's
@@ -1434,6 +1461,8 @@ class BusController extends ChangeNotifier {
       _segmentMetersCache.clear();
       _etaShownStopSeq = null;
       _etaMinutesStale = false;
+      lastEtaUpdatedAt = null;
+      lastEtaFetchFailed = false;
     }
     unawaited(fetchBusETA());
     final keepSeq = selectedStopSeq;
@@ -1589,6 +1618,8 @@ class BusController extends ChangeNotifier {
     _etaInFlight = true;
     if (!isAutoRefresh && etaData == null) {
       isLoadingETA = true;
+    }
+    if (!isAutoRefresh) {
       notifyListeners();
     }
 
@@ -1617,6 +1648,8 @@ class BusController extends ChangeNotifier {
         _etaShownDir = dir;
         _etaShownStopSeq = seq ?? selectedStopSeq;
         _etaMinutesStale = false;
+        lastEtaUpdatedAt = nowProvider();
+        lastEtaFetchFailed = false;
         errorMessage = null;
 
         if (showLiveArrivals) {
@@ -1633,9 +1666,16 @@ class BusController extends ChangeNotifier {
         if (!isAutoRefresh || _autoRefreshTimer == null) startAutoRefresh();
         unawaited(OpenDataConfig.instance.ensureLoaded());
       } else {
+        lastEtaFetchFailed = true;
         if (stopsList.isEmpty) {
           errorMessage = result['message'];
         }
+        if (_autoRefreshTimer == null) startAutoRefresh();
+      }
+    } catch (_) {
+      if (requestId == _etaRequestId && currentRoute == route) {
+        isLoadingETA = false;
+        lastEtaFetchFailed = true;
         if (_autoRefreshTimer == null) startAutoRefresh();
       }
     } finally {
@@ -1685,22 +1725,35 @@ class BusController extends ChangeNotifier {
     return null;
   }
 
-  LatLng? getSelectedStopCoordinate() {
+  BusStop? get selectedStop {
     if (selectedStopSeq == null || stopsList.isEmpty) return null;
-    int targetIndex = stopsList.indexWhere((s) => s.seq == selectedStopSeq);
-    if (targetIndex == -1) return null;
-    
-    double lat = stopsList[targetIndex].lat; double lng = stopsList[targetIndex].lng;
-    // 暫時關閉：頭尾站唔再 snap 去路線端點
-    // if (gpxRoutePoints.isNotEmpty) {
-    //   if (targetIndex == 0) { lat = gpxRoutePoints.first.latitude; lng = gpxRoutePoints.first.longitude; }
-    //   else if (targetIndex == stopsList.length - 1) { lat = gpxRoutePoints.last.latitude; lng = gpxRoutePoints.last.longitude; }
-    // }
-    if ((lat == 0.0 || lng == 0.0 || lat < 10) && cachedEstimatedCoords.isNotEmpty && targetIndex < cachedEstimatedCoords.length) {
-      lat = cachedEstimatedCoords[targetIndex].latitude; lng = cachedEstimatedCoords[targetIndex].longitude;
+    for (final s in stopsList) {
+      if (s.seq == selectedStopSeq) return s;
+    }
+    return null;
+  }
+
+  /// Resolves a stop's map coordinate, falling back to [cachedEstimatedCoords]
+  /// when official lat/lng are missing.
+  LatLng? resolveStopCoordinate(BusStop stop) {
+    final index = stopsList.indexWhere((s) => s.seq == stop.seq);
+    double lat = stop.lat;
+    double lng = stop.lng;
+    if ((lat == 0.0 || lng == 0.0 || lat < 10) &&
+        index >= 0 &&
+        cachedEstimatedCoords.isNotEmpty &&
+        index < cachedEstimatedCoords.length) {
+      lat = cachedEstimatedCoords[index].latitude;
+      lng = cachedEstimatedCoords[index].longitude;
     }
     if (lat != 0.0 && lng != 0.0) return LatLng(lat, lng);
     return null;
+  }
+
+  LatLng? getSelectedStopCoordinate() {
+    final stop = selectedStop;
+    if (stop == null) return null;
+    return resolveStopCoordinate(stop);
   }
 
   /// 地圖圖示：呢個車速或以下當停低，唔沿路線推前。
