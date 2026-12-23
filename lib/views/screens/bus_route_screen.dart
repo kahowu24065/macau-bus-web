@@ -246,7 +246,7 @@ class _BusRouteScreenState extends State<BusRouteScreen> with WidgetsBindingObse
       busCtrl,
       langCtrl.tr,
       easyRead: easyRead,
-      maxBuses: 2,
+      maxBuses: 3,
     );
     return summary.rows.map((r) => r.toLegacyMap()).toList();
   }
@@ -862,13 +862,14 @@ class _BusRouteScreenState extends State<BusRouteScreen> with WidgetsBindingObse
                                                                   else if (upcomingInfo.isNotEmpty) ...[
                                                                     const SizedBox(height: 8),
                                                                     ...upcomingInfo.asMap().entries.map((entry) {
-                                                                      int idx = entry.key; var busInfo = entry.value; bool isSecondBus = idx == 1;
+                                                                      int idx = entry.key; var busInfo = entry.value; bool isSubsequentBus = idx > 0;
                                                                       final statusText = busInfo['status'] ?? '';
-                                                                      final statusColor = isDark ? (isSecondBus ? Colors.amber.shade200 : Colors.amber) : (isSecondBus ? Colors.orange.shade500 : Colors.orange.shade700);
+                                                                      final statusColor = isDark ? (isSubsequentBus ? Colors.amber.shade200 : Colors.amber) : (isSubsequentBus ? Colors.orange.shade500 : Colors.orange.shade700);
                                                                       final plate = busInfo['plate'];
                                                                       if (!easyRead) {
                                                                         return Padding(
-                                                                          padding: EdgeInsets.only(top: isSecondBus ? 6.0 : 0.0),
+                                                                          key: ValueKey('station-arrival-$idx'),
+                                                                          padding: EdgeInsets.only(top: isSubsequentBus ? 6.0 : 0.0),
                                                                           child: Row(
                                                                             mainAxisAlignment: MainAxisAlignment.spaceBetween,
                                                                             crossAxisAlignment: CrossAxisAlignment.center,
@@ -876,13 +877,13 @@ class _BusRouteScreenState extends State<BusRouteScreen> with WidgetsBindingObse
                                                                               Expanded(
                                                                                 child: Text(
                                                                                   statusText, 
-                                                                                  style: TextStyle(color: statusColor, fontWeight: FontWeight.bold, fontSize: isSecondBus ? 13 : 15)
+                                                                                  style: TextStyle(color: statusColor, fontWeight: FontWeight.bold, fontSize: isSubsequentBus ? 13 : 15)
                                                                                 )
                                                                               ),
                                                                               if (plate != null && plate.isNotEmpty) 
                                                                                 Text(
                                                                                   '${langCtrl.tr('bus_plate')}$plate',
-                                                                                  style: TextStyle(color: isDark ? (isSecondBus ? Colors.grey[500] : Colors.grey[400]) : (isSecondBus ? Colors.grey[600] : Colors.grey[800]), fontSize: 12, fontWeight: FontWeight.normal)
+                                                                                  style: TextStyle(color: isDark ? (isSubsequentBus ? Colors.grey[500] : Colors.grey[400]) : (isSubsequentBus ? Colors.grey[600] : Colors.grey[800]), fontSize: 12, fontWeight: FontWeight.normal)
                                                                                 ),
                                                                             ],
                                                                           ),
@@ -890,7 +891,7 @@ class _BusRouteScreenState extends State<BusRouteScreen> with WidgetsBindingObse
                                                                       }
                                                                       return Padding(
                                                                         key: ValueKey('arrival-$idx'),
-                                                                        padding: EdgeInsets.only(top: isSecondBus ? 10.0 : 0.0),
+                                                                        padding: EdgeInsets.only(top: isSubsequentBus ? 10.0 : 0.0),
                                                                         child: GestureDetector(
                                                                           onTap: !speakArrivals || statusText.isEmpty
                                                                               ? null
@@ -908,7 +909,7 @@ class _BusRouteScreenState extends State<BusRouteScreen> with WidgetsBindingObse
                                                                               Text(
                                                                                 statusText,
                                                                                 softWrap: true,
-                                                                                style: TextStyle(color: statusColor, fontWeight: FontWeight.w800, fontSize: isSecondBus ? 20 : 22, height: 1.3),
+                                                                                style: TextStyle(color: statusColor, fontWeight: FontWeight.w800, fontSize: isSubsequentBus ? 20 : 22, height: 1.3),
                                                                               ),
                                                                               if (plate != null && plate.isNotEmpty) ...[
                                                                                 const SizedBox(height: 4),

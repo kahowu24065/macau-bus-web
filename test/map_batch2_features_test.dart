@@ -8,6 +8,7 @@ import 'package:provider/provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:macau_bus_app/constants/app_translations.dart';
+import 'package:macau_bus_app/controllers/background_controller.dart';
 import 'package:macau_bus_app/controllers/bus_controller.dart';
 import 'package:macau_bus_app/controllers/easy_read_mode_controller.dart';
 import 'package:macau_bus_app/controllers/language_controller.dart';
@@ -19,8 +20,10 @@ import 'package:macau_bus_app/models/nearby_stop.dart';
 import 'package:macau_bus_app/services/bus_api_service.dart';
 import 'package:macau_bus_app/services/open_data_config.dart';
 import 'package:macau_bus_app/utils/map_route_congestion.dart';
+import 'package:macau_bus_app/views/screens/bus_route_screen.dart';
 import 'package:macau_bus_app/views/screens/map_screen.dart';
 import 'package:macau_bus_app/views/widgets/map_route_progress_strip.dart';
+import 'package:macau_bus_app/views/widgets/map_tile_attribution.dart';
 
 class _OfflineHttpOverrides extends HttpOverrides {
   @override
@@ -433,5 +436,172 @@ void main() {
         }
       }
     });
+
+    testWidgets(
+      'top-left attribution never overlaps warning banner and controls bar lays out horizontally on narrow and wide screens',
+      (tester) async {
+        for (final size in [const Size(320, 667), const Size(430, 932)]) {
+          tester.view.physicalSize = size;
+          tester.view.devicePixelRatio = 1.0;
+
+          final bus = BusController();
+          bus.currentRoute = '102';
+          bus.currentDirection = 0;
+          bus.stopsList = [
+            _makeStop(1),
+            _makeStop(2, hasAlert: true),
+            _makeStop(3),
+          ];
+          bus.selectedStopSeq = 2;
+          bus.lastEtaUpdatedAt = DateTime.now();
+          bus.allBusesList = const [
+            Bus(
+              busLicense: 'AA-11-11',
+              lat: 22.198,
+              lng: 113.543,
+              speed: 15,
+              currentStopSeq: 1,
+              atStop: false,
+            ),
+          ];
+
+          await pumpMap(tester, bus: bus);
+
+          final attrRect = tester.getRect(find.byType(MapTileAttribution));
+          final warnRect = tester.getRect(
+            find.byKey(const ValueKey('map-affected-stops-banner')),
+          );
+          expect(
+            attrRect.bottom,
+            lessThanOrEqualTo(warnRect.top),
+            reason: 'Attribution overlapped warning banner at width ${size.width}',
+          );
+
+          // Horizontal controls bar: all buttons sit on the same horizontal row within screen bounds
+          final trafficRect =
+              tester.getRect(find.byKey(const ValueKey('traffic-colors-fab')));
+          final nearbyRect =
+              tester.getRect(find.byKey(const ValueKey('nearby-stops-fab')));
+          final progressRect =
+              tester.getRect(find.byKey(const ValueKey('progress-strip-fab')));
+          final gpsRect = tester.getRect(find.byKey(const ValueKey('gps-fab')));
+          expect((trafficRect.center.dy - gpsRect.center.dy).abs(), lessThan(2.0));
+          expect((nearbyRect.center.dy - gpsRect.center.dy).abs(), lessThan(2.0));
+          expect((progressRect.center.dy - gpsRect.center.dy).abs(), lessThan(2.0));
+          expect(trafficRect.left, greaterThanOrEqualTo(0));
+          expect(gpsRect.right, lessThanOrEqualTo(size.width));
+
+          // Stop card maxHeight constraint gives generous room (>= 320px) and
+          // omits the duplicate bottom-right alert chip since the top alert banner already has it.
+          final cardBox = tester.widget<ConstrainedBox>(
+            find.byKey(const ValueKey('map-stop-info-card')),
+          );
+          expect(cardBox.constraints.maxHeight, greaterThanOrEqualTo(320.0));
+          expect(find.byKey(const ValueKey('map-action-alert')), findsNothing);
+
+          await tester.pumpWidget(const SizedBox.shrink());
+          bus.dispose();
+        }
+        tester.view.resetPhysicalSize();
+        tester.view.resetDevicePixelRatio();
+      },
+    );
+
+    testWidgets(
+      'BusRouteScreen (station tab) displays up to 3 upcoming buses',
+      (tester) async {
+        tester.view.physicalSize = const Size(390, 844);
+        tester.view.devicePixelRatio = 1.0;
+        addTearDown(tester.view.resetPhysicalSize);
+        addTearDown(tester.view.resetDevicePixelRatio);
+
+        SharedPreferences.setMockInitialValues({'language_code': 'zh'});
+        final bus = BusController();
+        final language = LanguageController();
+        final loc = LocationController();
+        final nav = NavigationController();
+        final bg = BackgroundController();
+        final easy = EasyReadModeController.fixed(false);
+        addTearDown(bus.dispose);
+        addTearDown(language.dispose);
+        addTearDown(loc.dispose);
+        addTearDown(nav.dispose);
+        addTearDown(bg.dispose);
+        addTearDown(easy.dispose);
+
+        bus.currentRoute = '102';
+        bus.currentDirection = 0;
+        bus.stopsList = [
+          _makeStop(1),
+          _makeStop(2),
+          _makeStop(3),
+          _makeStop(4),
+          _makeStop(5),
+        ];
+        bus.selectedStopSeq = 5;
+        bus.allBusesList = const [
+          Bus(
+            busLicense: 'AB5218',
+            lat: 22.204,
+            lng: 113.543,
+            speed: 20,
+            currentStopSeq: 4,
+            atStop: false,
+            etaMinutes: 2,
+          ),
+          Bus(
+            busLicense: 'AC3500',
+            lat: 22.202,
+            lng: 113.543,
+            speed: 20,
+            currentStopSeq: 3,
+            atStop: false,
+            etaMinutes: 6,
+          ),
+          Bus(
+            busLicense: 'AC3949',
+            lat: 22.200,
+            lng: 113.543,
+            speed: 20,
+            currentStopSeq: 2,
+            atStop: false,
+            etaMinutes: 11,
+          ),
+          Bus(
+            busLicense: 'AD9999',
+            lat: 22.198,
+            lng: 113.543,
+            speed: 20,
+            currentStopSeq: 1,
+            atStop: false,
+            etaMinutes: 16,
+          ),
+        ];
+
+        await tester.pumpWidget(
+          MultiProvider(
+            providers: [
+              ChangeNotifierProvider<BusController>.value(value: bus),
+              ChangeNotifierProvider<LanguageController>.value(value: language),
+              ChangeNotifierProvider<LocationController>.value(value: loc),
+              ChangeNotifierProvider<NavigationController>.value(value: nav),
+              ChangeNotifierProvider<BackgroundController>.value(value: bg),
+              ChangeNotifierProvider<EasyReadModeController>.value(value: easy),
+            ],
+            child: const MaterialApp(home: BusRouteScreen()),
+          ),
+        );
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 250));
+
+        expect(find.byKey(const ValueKey('station-arrival-0')), findsOneWidget);
+        expect(find.byKey(const ValueKey('station-arrival-1')), findsOneWidget);
+        expect(find.byKey(const ValueKey('station-arrival-2')), findsOneWidget);
+        expect(find.byKey(const ValueKey('station-arrival-3')), findsNothing);
+        expect(find.textContaining('AB5218'), findsOneWidget);
+        expect(find.textContaining('AC3500'), findsOneWidget);
+        expect(find.textContaining('AC3949'), findsOneWidget);
+      },
+    );
   });
 }

@@ -68,7 +68,10 @@ class MapStopInfoCard extends StatelessWidget {
     final titleColor = isDark ? Colors.white : Colors.black87;
     final subtleColor = isDark ? Colors.white70 : Colors.black54;
 
-    final maxHeight = easyRead ? 330.0 : 270.0;
+    final screenHeight = MediaQuery.sizeOf(context).height;
+    final maxHeight = easyRead
+        ? (screenHeight * 0.50).clamp(360.0, 460.0)
+        : (screenHeight * 0.44).clamp(320.0, 395.0);
 
     return ConstrainedBox(
       key: const ValueKey('map-stop-info-card'),
@@ -100,6 +103,7 @@ class MapStopInfoCard extends StatelessWidget {
               ],
             ),
             child: SingleChildScrollView(
+              physics: const ClampingScrollPhysics(),
               padding: EdgeInsets.fromLTRB(
                 14,
                 easyRead ? 12 : 10,
@@ -142,7 +146,6 @@ class MapStopInfoCard extends StatelessWidget {
                     hasBoarding: hasBoarding,
                     hasAlighting: hasAlighting,
                     isFavorite: isFavorite,
-                    showAlert: showAlert,
                   ),
                 ],
               ),
@@ -806,7 +809,6 @@ class MapStopInfoCard extends StatelessWidget {
     required bool hasBoarding,
     required bool hasAlighting,
     required bool isFavorite,
-    required bool showAlert,
   }) {
     return SingleChildScrollView(
       scrollDirection: Axis.horizontal,
@@ -863,19 +865,6 @@ class MapStopInfoCard extends StatelessWidget {
               isDark: isDark,
               easyRead: easyRead,
               onTap: onOpenTimetable,
-            ),
-          ],
-          if (showAlert) ...[
-            const SizedBox(width: 6),
-            _ActionChip(
-              key: const ValueKey('map-action-alert'),
-              icon: Icons.warning_amber_rounded,
-              label: tr('map_view_alert_details'),
-              active: true,
-              activeColor: Colors.redAccent,
-              isDark: isDark,
-              easyRead: easyRead,
-              onTap: onOpenWarning,
             ),
           ],
         ],

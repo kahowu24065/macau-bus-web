@@ -1543,63 +1543,53 @@ class _MapScreenState extends State<MapScreen> {
                     ],
                   ),
                   Positioned(
+                    key: const ValueKey('map-top-left-stack'),
                     top: isPicking ? 72 : 8,
                     left: 8,
-                    child: MapTileAttribution(credit: _tileCredit),
-                  ),
-                  if (!isPicking &&
-                      (alertStops.isNotEmpty ||
-                          followedBus != null ||
-                          showTrafficLegend ||
-                          showNearbyZoomHint))
-                    Positioned(
-                      top: 34,
-                      left: 12,
-                      right: 60,
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          if (alertStops.isNotEmpty)
-                            _buildAffectedStopsBanner(
-                              alertStops: alertStops,
-                              busCtrl: busCtrl,
-                              langCtrl: langCtrl,
-                              easyRead: easyRead,
-                            ),
-                          if (alertStops.isNotEmpty && followedBus != null)
-                            const SizedBox(height: 6),
-                          if (followedBus != null)
-                            _buildFollowingBanner(
-                              bus: followedBus,
-                              busCtrl: busCtrl,
-                              langCtrl: langCtrl,
-                              isDark: isDark,
-                              easyRead: easyRead,
-                            ),
-                          if (showTrafficLegend) ...[
-                            if (alertStops.isNotEmpty || followedBus != null)
-                              const SizedBox(height: 6),
-                            _buildTrafficLegendPill(
-                              langCtrl: langCtrl,
-                              isDark: isDark,
-                              easyRead: easyRead,
-                            ),
-                          ],
-                          if (showNearbyZoomHint) ...[
-                            if (alertStops.isNotEmpty ||
-                                followedBus != null ||
-                                showTrafficLegend)
-                              const SizedBox(height: 6),
-                            _buildNearbyZoomHintPill(
-                              langCtrl: langCtrl,
-                              isDark: isDark,
-                              easyRead: easyRead,
-                            ),
-                          ],
+                    right: 60,
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        MapTileAttribution(credit: _tileCredit),
+                        if (!isPicking && alertStops.isNotEmpty) ...[
+                          const SizedBox(height: 6),
+                          _buildAffectedStopsBanner(
+                            alertStops: alertStops,
+                            busCtrl: busCtrl,
+                            langCtrl: langCtrl,
+                            easyRead: easyRead,
+                          ),
                         ],
-                      ),
+                        if (!isPicking && followedBus != null) ...[
+                          const SizedBox(height: 6),
+                          _buildFollowingBanner(
+                            bus: followedBus,
+                            busCtrl: busCtrl,
+                            langCtrl: langCtrl,
+                            isDark: isDark,
+                            easyRead: easyRead,
+                          ),
+                        ],
+                        if (!isPicking && showTrafficLegend) ...[
+                          const SizedBox(height: 6),
+                          _buildTrafficLegendPill(
+                            langCtrl: langCtrl,
+                            isDark: isDark,
+                            easyRead: easyRead,
+                          ),
+                        ],
+                        if (!isPicking && showNearbyZoomHint) ...[
+                          const SizedBox(height: 6),
+                          _buildNearbyZoomHintPill(
+                            langCtrl: langCtrl,
+                            isDark: isDark,
+                            easyRead: easyRead,
+                          ),
+                        ],
+                      ],
                     ),
+                  ),
                   if (busCtrl.isPickingMapStart || busCtrl.isPickingMapEnd)
                     Positioned(
                       top: 16,
@@ -1702,219 +1692,19 @@ class _MapScreenState extends State<MapScreen> {
                       crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
                         Padding(
-                          padding: const EdgeInsets.fromLTRB(16, 0, 16, 10),
-                          child: Row(
-                            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                            crossAxisAlignment: CrossAxisAlignment.end,
-                            children: [
-                              if (!isPicking &&
-                                  navCtrl.routingHistory.isNotEmpty &&
-                                  !busCtrl.isSimpleMode)
-                                FloatingActionButton(
-                                  heroTag: 'history_fab',
-                                  backgroundColor: isDark
-                                      ? const Color(0xFF2A2A2A)
-                                      : Colors.white,
-                                  onPressed: () => _openRoutingHistory(navCtrl),
-                                  child: const Icon(
-                                    Icons.history,
-                                    color: Colors.amber,
-                                  ),
-                                )
-                              else
-                                const SizedBox.shrink(),
-                              Column(
-                                mainAxisSize: MainAxisSize.min,
-                                children: [
-                                  if (!shouldHideOriginalRoute &&
-                                      showLiveArrivals) ...[
-                                    FloatingActionButton.small(
-                                      key: const ValueKey('traffic-colors-fab'),
-                                      heroTag: 'traffic_colors_fab',
-                                      tooltip:
-                                          langCtrl.tr('map_traffic_toggle'),
-                                      backgroundColor: _showTrafficColors
-                                          ? Colors.orange.shade700
-                                          : (isDark
-                                              ? const Color(0xFF2A2A2A)
-                                              : Colors.white),
-                                      onPressed: () {
-                                        setState(() {
-                                          _showTrafficColors =
-                                              !_showTrafficColors;
-                                        });
-                                      },
-                                      child: Icon(
-                                        Icons.traffic,
-                                        color: _showTrafficColors
-                                            ? Colors.white
-                                            : Colors.orange.shade700,
-                                      ),
-                                    ),
-                                    const SizedBox(height: 8),
-                                  ],
-                                  if (!shouldHideOriginalRoute) ...[
-                                    FloatingActionButton.small(
-                                      key: const ValueKey('nearby-stops-fab'),
-                                      heroTag: 'nearby_stops_fab',
-                                      tooltip: langCtrl
-                                          .tr('map_nearby_stops_toggle'),
-                                      backgroundColor: _showNearbyStops
-                                          ? Colors.teal
-                                          : (isDark
-                                              ? const Color(0xFF2A2A2A)
-                                              : Colors.white),
-                                      onPressed: () {
-                                        final next = !_showNearbyStops;
-                                        setState(() {
-                                          _showNearbyStops = next;
-                                          if (!next) {
-                                            _nearbyStops = const [];
-                                            _loadingNearbyStops = false;
-                                            _lastNearbyKey = '';
-                                          }
-                                        });
-                                        if (next) {
-                                          final center = locCtrl.userLocation ??
-                                              (_mapReady
-                                                  ? _mapController.camera.center
-                                                  : mapCenter);
-                                          _scheduleNearbyRefresh(
-                                            center: center,
-                                            excludeRoute: busCtrl.currentRoute,
-                                            immediate: true,
-                                          );
-                                        }
-                                      },
-                                      child: _showNearbyStops &&
-                                              _loadingNearbyStops
-                                          ? const SizedBox(
-                                              width: 16,
-                                              height: 16,
-                                              child: CircularProgressIndicator(
-                                                strokeWidth: 2,
-                                                color: Colors.white,
-                                              ),
-                                            )
-                                          : Icon(
-                                              Icons.transfer_within_a_station,
-                                              color: _showNearbyStops
-                                                  ? Colors.white
-                                                  : Colors.teal,
-                                            ),
-                                    ),
-                                    const SizedBox(height: 8),
-                                  ],
-                                  if (!shouldHideOriginalRoute &&
-                                      busCtrl.stopsList.length >= 2) ...[
-                                    FloatingActionButton.small(
-                                      key: const ValueKey('progress-strip-fab'),
-                                      heroTag: 'progress_strip_fab',
-                                      tooltip:
-                                          langCtrl.tr('map_progress_toggle'),
-                                      backgroundColor: _showProgressStrip
-                                          ? Colors.amber
-                                          : (isDark
-                                              ? const Color(0xFF2A2A2A)
-                                              : Colors.white),
-                                      onPressed: () {
-                                        setState(() {
-                                          _showProgressStrip =
-                                              !_showProgressStrip;
-                                        });
-                                      },
-                                      child: Icon(
-                                        Icons.linear_scale,
-                                        color: _showProgressStrip
-                                            ? Colors.black
-                                            : Colors.amber,
-                                      ),
-                                    ),
-                                    const SizedBox(height: 8),
-                                  ],
-                                  if (locCtrl.userLocation != null &&
-                                      !isPicking &&
-                                      (!navCtrl.isPlanningRoute ||
-                                          isNavigating)) ...[
-                                    FloatingActionButton.small(
-                                      key: const ValueKey('walk-radius-fab'),
-                                      heroTag: 'walk_radius_fab',
-                                      tooltip:
-                                          langCtrl.tr('map_walk_radius_toggle'),
-                                      backgroundColor: _showWalkRadius
-                                          ? Colors.blueAccent
-                                          : (isDark
-                                              ? const Color(0xFF2A2A2A)
-                                              : Colors.white),
-                                      onPressed: () {
-                                        setState(() {
-                                          _showWalkRadius = !_showWalkRadius;
-                                        });
-                                      },
-                                      child: Icon(
-                                        Icons.radar,
-                                        color: _showWalkRadius
-                                            ? Colors.white
-                                            : Colors.blueAccent,
-                                      ),
-                                    ),
-                                    const SizedBox(height: 10),
-                                  ],
-                                  if (!shouldHideOriginalRoute &&
-                                      busCtrl.selectedStopSeq != null) ...[
-                                    FloatingActionButton(
-                                      heroTag: 'go_to_stop_fab',
-                                      backgroundColor: Colors.white,
-                                      onPressed: () {
-                                        setState(() {
-                                          _stopCardDismissed = false;
-                                          _openBusLicense = null;
-                                        });
-                                        _moveToSelectedStop(
-                                          busCtrl,
-                                          cardVisible: true,
-                                        );
-                                      },
-                                      child: const Icon(
-                                        Icons.pin_drop,
-                                        color: Color.fromARGB(255, 114, 0, 162),
-                                      ),
-                                    ),
-                                    if (!isPicking &&
-                                        (!navCtrl.isPlanningRoute ||
-                                            isNavigating))
-                                      const SizedBox(height: 10),
-                                  ],
-                                  if (!isPicking &&
-                                      (!navCtrl.isPlanningRoute ||
-                                          isNavigating))
-                                    FloatingActionButton(
-                                      heroTag: 'gps_fab',
-                                      backgroundColor: locCtrl.isFollowingUser
-                                          ? Colors.green
-                                          : Colors.amber,
-                                      onPressed: () =>
-                                          GpsService.toggleGpsAndAutoSelectStop(
-                                        context,
-                                        busCtrl,
-                                        locCtrl,
-                                      ),
-                                      child: locCtrl.isLocating
-                                          ? const CircularProgressIndicator(
-                                              color: Colors.black,
-                                            )
-                                          : Icon(
-                                              locCtrl.isFollowingUser
-                                                  ? Icons.explore
-                                                  : Icons.my_location,
-                                              color: locCtrl.isFollowingUser
-                                                  ? Colors.white
-                                                  : Colors.black,
-                                            ),
-                                    ),
-                                ],
-                              ),
-                            ],
+                          padding: const EdgeInsets.fromLTRB(12, 0, 12, 8),
+                          child: _buildHorizontalControlsBar(
+                            busCtrl: busCtrl,
+                            locCtrl: locCtrl,
+                            navCtrl: navCtrl,
+                            langCtrl: langCtrl,
+                            isDark: isDark,
+                            easyRead: easyRead,
+                            isPicking: isPicking,
+                            isNavigating: isNavigating,
+                            shouldHideOriginalRoute: shouldHideOriginalRoute,
+                            showLiveArrivals: showLiveArrivals,
+                            mapCenter: mapCenter,
                           ),
                         ),
                         if (showStopCard &&
@@ -2649,6 +2439,307 @@ class _MapScreenState extends State<MapScreen> {
               ),
             ),
           ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildHorizontalControlsBar({
+    required BusController busCtrl,
+    required LocationController locCtrl,
+    required NavigationController navCtrl,
+    required LanguageController langCtrl,
+    required bool isDark,
+    required bool easyRead,
+    required bool isPicking,
+    required bool isNavigating,
+    required bool shouldHideOriginalRoute,
+    required bool showLiveArrivals,
+    required LatLng mapCenter,
+  }) {
+    final showHistory = !isPicking &&
+        navCtrl.routingHistory.isNotEmpty &&
+        !busCtrl.isSimpleMode;
+    final showTraffic = !shouldHideOriginalRoute && showLiveArrivals;
+    final showNearby = !shouldHideOriginalRoute;
+    final showProgress = !shouldHideOriginalRoute && busCtrl.stopsList.length >= 2;
+    final showWalkRadius = locCtrl.userLocation != null &&
+        !isPicking &&
+        (!navCtrl.isPlanningRoute || isNavigating);
+    final showGoToStop =
+        !shouldHideOriginalRoute && busCtrl.selectedStopSeq != null;
+    final showGps = !isPicking && (!navCtrl.isPlanningRoute || isNavigating);
+
+    final count = (showHistory ? 1 : 0) +
+        (showTraffic ? 1 : 0) +
+        (showNearby ? 1 : 0) +
+        (showProgress ? 1 : 0) +
+        (showWalkRadius ? 1 : 0) +
+        (showGoToStop ? 1 : 0) +
+        (showGps ? 1 : 0);
+    if (count == 0) return const SizedBox.shrink();
+
+    return LayoutBuilder(
+      key: const ValueKey('map-controls-bar'),
+      builder: (context, constraints) {
+        final availableWidth = constraints.maxWidth.isFinite
+            ? constraints.maxWidth
+            : MediaQuery.sizeOf(context).width - 24;
+        final double gap = availableWidth < 360 ? 6.0 : 8.0;
+        final double minSize = easyRead ? 40.0 : 36.0;
+        final double maxSize = easyRead ? 48.0 : 44.0;
+        final double rawSize =
+            (availableWidth - gap * (count - 1)) / count;
+        final double btnSize = rawSize.clamp(minSize, maxSize);
+        final double iconSize = (btnSize * 0.50).clamp(18.0, 24.0);
+        final double neededWidth = count * btnSize + (count - 1) * gap;
+        final defaultBg =
+            isDark ? const Color(0xEB242428) : Colors.white.withValues(alpha: 0.96);
+
+        final buttons = <Widget>[
+          if (showHistory)
+            _buildMapControlButton(
+              key: const ValueKey('history-fab'),
+              tooltip: langCtrl.tr('nav_history'),
+              size: btnSize,
+              backgroundColor: defaultBg,
+              isDark: isDark,
+              onPressed: () => _openRoutingHistory(navCtrl),
+              child: Icon(Icons.history, color: Colors.amber, size: iconSize),
+            ),
+          if (showTraffic)
+            _buildMapControlButton(
+              key: const ValueKey('traffic-colors-fab'),
+              tooltip: langCtrl.tr('map_traffic_toggle'),
+              size: btnSize,
+              backgroundColor:
+                  _showTrafficColors ? Colors.orange.shade700 : defaultBg,
+              isDark: isDark,
+              isActive: _showTrafficColors,
+              onPressed: () {
+                setState(() {
+                  _showTrafficColors = !_showTrafficColors;
+                });
+              },
+              child: Icon(
+                Icons.traffic,
+                color: _showTrafficColors ? Colors.white : Colors.orange.shade700,
+                size: iconSize,
+              ),
+            ),
+          if (showNearby)
+            _buildMapControlButton(
+              key: const ValueKey('nearby-stops-fab'),
+              tooltip: langCtrl.tr('map_nearby_stops_toggle'),
+              size: btnSize,
+              backgroundColor: _showNearbyStops ? Colors.teal : defaultBg,
+              isDark: isDark,
+              isActive: _showNearbyStops,
+              onPressed: () {
+                final next = !_showNearbyStops;
+                setState(() {
+                  _showNearbyStops = next;
+                  if (!next) {
+                    _nearbyStops = const [];
+                    _loadingNearbyStops = false;
+                    _lastNearbyKey = '';
+                  }
+                });
+                if (next) {
+                  final center = locCtrl.userLocation ??
+                      (_mapReady ? _mapController.camera.center : mapCenter);
+                  _scheduleNearbyRefresh(
+                    center: center,
+                    excludeRoute: busCtrl.currentRoute,
+                    immediate: true,
+                  );
+                }
+              },
+              child: _showNearbyStops && _loadingNearbyStops
+                  ? SizedBox(
+                      width: iconSize * 0.78,
+                      height: iconSize * 0.78,
+                      child: const CircularProgressIndicator(
+                        strokeWidth: 2,
+                        color: Colors.white,
+                      ),
+                    )
+                  : Icon(
+                      Icons.transfer_within_a_station,
+                      color: _showNearbyStops ? Colors.white : Colors.teal,
+                      size: iconSize,
+                    ),
+            ),
+          if (showProgress)
+            _buildMapControlButton(
+              key: const ValueKey('progress-strip-fab'),
+              tooltip: langCtrl.tr('map_progress_toggle'),
+              size: btnSize,
+              backgroundColor: _showProgressStrip ? Colors.amber : defaultBg,
+              isDark: isDark,
+              isActive: _showProgressStrip,
+              onPressed: () {
+                setState(() {
+                  _showProgressStrip = !_showProgressStrip;
+                });
+              },
+              child: Icon(
+                Icons.linear_scale,
+                color: _showProgressStrip ? Colors.black : Colors.amber,
+                size: iconSize,
+              ),
+            ),
+          if (showWalkRadius)
+            _buildMapControlButton(
+              key: const ValueKey('walk-radius-fab'),
+              tooltip: langCtrl.tr('map_walk_radius_toggle'),
+              size: btnSize,
+              backgroundColor: _showWalkRadius ? Colors.blueAccent : defaultBg,
+              isDark: isDark,
+              isActive: _showWalkRadius,
+              onPressed: () {
+                setState(() {
+                  _showWalkRadius = !_showWalkRadius;
+                });
+              },
+              child: Icon(
+                Icons.radar,
+                color: _showWalkRadius ? Colors.white : Colors.blueAccent,
+                size: iconSize,
+              ),
+            ),
+          if (showGoToStop)
+            _buildMapControlButton(
+              key: const ValueKey('go-to-stop-fab'),
+              tooltip: langCtrl.tr('tab_station'),
+              size: btnSize,
+              backgroundColor: Colors.white,
+              isDark: false,
+              onPressed: () {
+                setState(() {
+                  _stopCardDismissed = false;
+                  _openBusLicense = null;
+                });
+                _moveToSelectedStop(busCtrl, cardVisible: true);
+              },
+              child: Icon(
+                Icons.pin_drop,
+                color: const Color.fromARGB(255, 114, 0, 162),
+                size: iconSize,
+              ),
+            ),
+          if (showGps)
+            _buildMapControlButton(
+              key: const ValueKey('gps-fab'),
+              tooltip: langCtrl.tr('current_gps_location'),
+              size: btnSize,
+              backgroundColor:
+                  locCtrl.isFollowingUser ? Colors.green : Colors.amber,
+              isDark: false,
+              isActive: true,
+              onPressed: () => GpsService.toggleGpsAndAutoSelectStop(
+                context,
+                busCtrl,
+                locCtrl,
+              ),
+              child: locCtrl.isLocating
+                  ? SizedBox(
+                      width: iconSize * 0.85,
+                      height: iconSize * 0.85,
+                      child: const CircularProgressIndicator(
+                        strokeWidth: 2.2,
+                        color: Colors.black,
+                      ),
+                    )
+                  : Icon(
+                      locCtrl.isFollowingUser
+                          ? Icons.explore
+                          : Icons.my_location,
+                      color:
+                          locCtrl.isFollowingUser ? Colors.white : Colors.black,
+                      size: iconSize,
+                    ),
+            ),
+        ];
+
+        if (neededWidth > availableWidth) {
+          return SingleChildScrollView(
+            scrollDirection: Axis.horizontal,
+            reverse: true,
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                for (int i = 0; i < buttons.length; i++) ...[
+                  if (i > 0) SizedBox(width: gap),
+                  buttons[i],
+                ],
+              ],
+            ),
+          );
+        }
+
+        final distribute = count >= 5 && availableWidth <= 460;
+        return Align(
+          alignment: Alignment.centerRight,
+          child: ConstrainedBox(
+            constraints: BoxConstraints(
+              maxWidth: math.min(availableWidth, 440.0),
+            ),
+            child: Row(
+              mainAxisAlignment: distribute
+                  ? MainAxisAlignment.spaceBetween
+                  : MainAxisAlignment.end,
+              children: distribute
+                  ? buttons
+                  : [
+                      for (int i = 0; i < buttons.length; i++) ...[
+                        if (i > 0) SizedBox(width: gap),
+                        buttons[i],
+                      ],
+                    ],
+            ),
+          ),
+        );
+      },
+    );
+  }
+
+  Widget _buildMapControlButton({
+    required Key key,
+    required String tooltip,
+    required double size,
+    required Color backgroundColor,
+    required bool isDark,
+    required VoidCallback onPressed,
+    required Widget child,
+    bool isActive = false,
+  }) {
+    return Tooltip(
+      message: tooltip,
+      child: Material(
+        key: key,
+        color: backgroundColor,
+        elevation: 4,
+        shadowColor: Colors.black45,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(13),
+          side: BorderSide(
+            color: isActive
+                ? Colors.transparent
+                : (isDark
+                    ? Colors.white.withValues(alpha: 0.16)
+                    : Colors.black.withValues(alpha: 0.08)),
+            width: 1,
+          ),
+        ),
+        child: InkWell(
+          borderRadius: BorderRadius.circular(13),
+          onTap: onPressed,
+          child: SizedBox(
+            width: size,
+            height: size,
+            child: Center(child: child),
+          ),
         ),
       ),
     );
