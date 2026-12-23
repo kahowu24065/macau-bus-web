@@ -491,11 +491,13 @@ void main() {
           expect(trafficRect.left, greaterThanOrEqualTo(0));
           expect(gpsRect.right, lessThanOrEqualTo(size.width));
 
-          // Stop card maxHeight constraint gives generous room (>= 320px)
+          // Stop card maxHeight constraint gives generous room (>= 320px) and
+          // omits the duplicate bottom-right alert chip since the top alert banner already has it.
           final cardBox = tester.widget<ConstrainedBox>(
             find.byKey(const ValueKey('map-stop-info-card')),
           );
           expect(cardBox.constraints.maxHeight, greaterThanOrEqualTo(320.0));
+          expect(find.byKey(const ValueKey('map-action-alert')), findsNothing);
 
           await tester.pumpWidget(const SizedBox.shrink());
           bus.dispose();

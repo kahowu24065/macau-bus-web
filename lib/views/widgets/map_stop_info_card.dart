@@ -103,11 +103,12 @@ class MapStopInfoCard extends StatelessWidget {
               ],
             ),
             child: SingleChildScrollView(
+              physics: const ClampingScrollPhysics(),
               padding: EdgeInsets.fromLTRB(
                 14,
-                easyRead ? 14 : 12,
-                12,
-                easyRead ? 15 : 13,
+                easyRead ? 12 : 10,
+                10,
+                easyRead ? 12 : 10,
               ),
               child: Column(
                 mainAxisSize: MainAxisSize.min,
@@ -121,14 +122,14 @@ class MapStopInfoCard extends StatelessWidget {
                     tr: tr,
                   ),
                   if (walkingDistance != null) ...[
-                    const SizedBox(height: 5),
+                    const SizedBox(height: 4),
                     _buildWalkingRow(walkingDistance!, subtleColor, tr),
                   ],
                   if (showAlert) ...[
-                    const SizedBox(height: 9),
+                    const SizedBox(height: 8),
                     _buildAlertBanner(tr),
                   ],
-                  const SizedBox(height: 9),
+                  const SizedBox(height: 8),
                   _buildArrivalsSection(tr, subtleColor),
                   if (busCtrl.showLiveArrivals) ...[
                     _buildHeadwayRow(tr, subtleColor),
@@ -136,16 +137,15 @@ class MapStopInfoCard extends StatelessWidget {
                     _buildFreshnessRow(tr, subtleColor),
                   ],
                   if (isLoadingTransfers || transferRoutes.isNotEmpty) ...[
-                    const SizedBox(height: 9),
+                    const SizedBox(height: 8),
                     _buildTransferRoutesSection(tr, subtleColor),
                   ],
-                  const SizedBox(height: 10),
+                  const SizedBox(height: 8),
                   _buildQuickActions(
                     tr: tr,
                     hasBoarding: hasBoarding,
                     hasAlighting: hasAlighting,
                     isFavorite: isFavorite,
-                    showAlert: showAlert,
                   ),
                 ],
               ),
@@ -809,7 +809,6 @@ class MapStopInfoCard extends StatelessWidget {
     required bool hasBoarding,
     required bool hasAlighting,
     required bool isFavorite,
-    required bool showAlert,
   }) {
     return SingleChildScrollView(
       scrollDirection: Axis.horizontal,
@@ -866,19 +865,6 @@ class MapStopInfoCard extends StatelessWidget {
               isDark: isDark,
               easyRead: easyRead,
               onTap: onOpenTimetable,
-            ),
-          ],
-          if (showAlert) ...[
-            const SizedBox(width: 6),
-            _ActionChip(
-              key: const ValueKey('map-action-alert'),
-              icon: Icons.warning_amber_rounded,
-              label: tr('map_view_alert_details'),
-              active: true,
-              activeColor: Colors.redAccent,
-              isDark: isDark,
-              easyRead: easyRead,
-              onTap: onOpenWarning,
             ),
           ],
         ],
