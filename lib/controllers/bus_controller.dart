@@ -57,6 +57,12 @@ class BusController extends ChangeNotifier {
   Timer? _autoRefreshTimer;
   bool _etaInFlight = false;
   int _etaRequestId = 0;
+  /// Generation for [fetchStops]. A later route/direction load ignores older
+  /// in-flight stop responses so they cannot replace the current trip.
+  int _stopsRequestId = 0;
+  /// Generation for [fetchGPXRoute]. Bumped when stops reload and when a new
+  /// shape fetch starts, so a previous route's polyline cannot be drawn.
+  int _gpxRequestId = 0;
   String _etaShownRoute = '';
   int _etaShownDir = -1;
   /// Stop seq that [etaData] and each bus's etaMinutes were fetched for.
@@ -1086,6 +1092,21 @@ class BusController extends ChangeNotifier {
     });
   }
 
+  bool _gpxLoadStillCurrent(int requestId, String route, int dir) {
+    return requestId == _gpxRequestId &&
+        currentRoute == route &&
+        currentDirection == dir;
+  }
+
+  List<List<Map<String, double>>> _routeLinesToCacheJson(List<List<LatLng>> lines) {
+    return [
+      for (final line in lines)
+        [
+          for (final p in line) {'lat': p.latitude, 'lng': p.longitude},
+        ],
+    ];
+  }
+
   Future<void> fetchGPXRoute() async {
     if (!FeatureFlags.showRouteTrajectory) {
       if (gpxRoutePoints.isNotEmpty || gpxRouteLines.isNotEmpty || cachedEstimatedCoords.isNotEmpty) {
@@ -1099,8 +1120,14 @@ class BusController extends ChangeNotifier {
     }
     if (currentRoute.isEmpty) return;
 
+    final requestId = ++_gpxRequestId;
+    final route = currentRoute;
+    final dir = currentDirection;
+    final String cacheKey = '${_gpxCacheKeyPrefix}_${route}_$dir';
+
     final prefs = await SharedPreferences.getInstance();
-    final String cacheKey = '${_gpxCacheKeyPrefix}_${currentRoute}_$currentDirection';
+    if (!_gpxLoadStillCurrent(requestId, route, dir)) return;
+
     final String? cachedGpx = prefs.getString(cacheKey);
     final bool gpxFresh = cachedGpx != null && _isDiskCacheFresh(prefs, cacheKey, _gpxDiskTtl);
 
@@ -1114,24 +1141,19 @@ class BusController extends ChangeNotifier {
       }
     }
 
-    final lines = await GPXService.fetchRouteLines(currentRoute, currentDirection);
+    final lines = await GPXService.fetchRouteLines(route, dir);
     if (lines.isNotEmpty) {
-      _applyRouteLines(lines);
-      _updateEstimatedCoords();
-      notifyListeners();
-
       try {
-        final jsonList = [
-          for (final line in gpxRouteLines)
-            [
-              for (final p in line) {'lat': p.latitude, 'lng': p.longitude},
-            ],
-        ];
-        await _writeDiskCache(prefs, cacheKey, jsonEncode(jsonList));
+        await _writeDiskCache(prefs, cacheKey, jsonEncode(_routeLinesToCacheJson(lines)));
       } catch (e) {
         debugPrint('寫入GPX快取失敗: $e');
       }
+      if (!_gpxLoadStillCurrent(requestId, route, dir)) return;
+      _applyRouteLines(lines);
+      _updateEstimatedCoords();
+      notifyListeners();
     } else if (!gpxFresh && cachedGpx != null) {
+      if (!_gpxLoadStillCurrent(requestId, route, dir)) return;
       try {
         _applyRouteLines(GPXService.linesFromCached(jsonDecode(cachedGpx)));
         _updateEstimatedCoords();
@@ -1447,12 +1469,35 @@ class BusController extends ChangeNotifier {
     return [iFrom, iTo];
   }
 
+  bool _stopsLoadStillCurrent(int requestId, String route, int dir) {
+    return requestId == _stopsRequestId &&
+        currentRoute == route &&
+        currentDirection == dir;
+  }
+
+  List<Map<String, dynamic>> _stopsToCacheJson(List<BusStop> stops) {
+    return stops.map((e) {
+      final map = e.toJson();
+      map['hasAlert'] = false;
+      map.remove('alertUrl');
+      return map;
+    }).toList();
+  }
+
   Future<void> fetchStops({bool keepNavigation = false}) async {
     if (currentRoute.isEmpty) return;
+    final requestId = ++_stopsRequestId;
+    // Drop any in-flight shape for the previous trip before this load clears
+    // the purple line. The matching [fetchGPXRoute] bumps the id again.
+    _gpxRequestId++;
+    final route = currentRoute;
+    final dir = currentDirection;
+    // 🌟 採用記憶體中嘅 currentLang 確保同步精準
+    final lang = currentLang;
     stopAutoRefresh();
     _etaRequestId++;
     _etaInFlight = false;
-    final sameTrip = _etaShownRoute == currentRoute && _etaShownDir == currentDirection;
+    final sameTrip = _etaShownRoute == route && _etaShownDir == dir;
     if (!sameTrip) {
       etaData = null;
       allBusesList = [];
@@ -1468,10 +1513,9 @@ class BusController extends ChangeNotifier {
     final keepSeq = selectedStopSeq;
     
     final prefs = await SharedPreferences.getInstance();
-    // 🌟 採用記憶體中嘅 currentLang 確保同步精準
-    final lang = currentLang;
+    if (!_stopsLoadStillCurrent(requestId, route, dir)) return;
     
-    final String cacheKey = '${_stopsCacheKeyPrefix}_${currentRoute}_${currentDirection}_$lang';
+    final String cacheKey = '${_stopsCacheKeyPrefix}_${route}_${dir}_$lang';
     final String? cachedData = prefs.getString(cacheKey);
     final bool stopsFresh = cachedData != null && _isDiskCacheFresh(prefs, cacheKey, _stopsDiskTtl);
     bool hasCache = false;
@@ -1509,28 +1553,27 @@ class BusController extends ChangeNotifier {
     errorMessage = null;
 
     await _restoreTrackingState();
+    if (!_stopsLoadStillCurrent(requestId, route, dir)) return;
     if (!hasCache) notifyListeners();
 
-    final result = await BusApiService.fetchStops(currentRoute, currentDirection, lang: lang); 
-    
+    final result = await BusApiService.fetchStops(route, dir, lang: lang);
+
     if (result['success'] == true) {
-      stopsList = result['stops'];
+      final fetchedStops = result['stops'] as List<BusStop>;
+      if (fetchedStops.isNotEmpty) {
+        try {
+          await _writeDiskCache(prefs, cacheKey, jsonEncode(_stopsToCacheJson(fetchedStops)));
+        } catch (e) {
+          debugPrint('寫入站點快取失敗: $e');
+        }
+      }
+      if (!_stopsLoadStillCurrent(requestId, route, dir)) return;
+
+      stopsList = fetchedStops;
       if (stopsList.isNotEmpty) {
         _keepSelectedStopIfPossible(keepSeq);
         outboundTerminal = _formatStopName(stopsList.last.name);
         inboundTerminal = _formatStopName(stopsList.first.name);
-        
-        try {
-          final jsonList = stopsList.map((e) {
-            final map = e.toJson();
-            map['hasAlert'] = false;
-            map.remove('alertUrl');
-            return map;
-          }).toList();
-          await _writeDiskCache(prefs, cacheKey, jsonEncode(jsonList));
-        } catch (e) {
-          debugPrint('寫入站點快取失敗: $e');
-        }
         _rememberMissingOfficialCoords();
         _fillMissingStopCoordinates();
       }
@@ -1539,6 +1582,7 @@ class BusController extends ChangeNotifier {
 
       unawaited(fetchGPXRoute()); 
     } else {
+      if (!_stopsLoadStillCurrent(requestId, route, dir)) return;
       isLoadingStops = false;
       if (!hasCache && cachedData != null) {
         try {
