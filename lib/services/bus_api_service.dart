@@ -86,7 +86,19 @@ class BusApiService {
     }
   }
 
+  /// Test hook. Production leaves this null and requests `/bus-stops`.
+  @visibleForTesting
+  static Future<Map<String, dynamic>> Function(
+    String route,
+    int dir, {
+    String lang,
+  })? debugFetchStops;
+
   static Future<Map<String, dynamic>> fetchStops(String route, int dir, {String lang = 'zh'}) async {
+    final override = debugFetchStops;
+    if (override != null) {
+      return override(route, dir, lang: lang);
+    }
     try {
       final res = await _get(
         _stops,
