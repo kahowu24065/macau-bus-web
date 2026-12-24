@@ -72,11 +72,43 @@ void main() {
       bus.selectStop(6);
       final summary = buildStopArrivalSummary(bus, _tr, easyRead: false, maxBuses: 3);
       expect(summary.minutesReady, isFalse);
-      expect(summary.rows, hasLength(2));
+      expect(summary.rows, hasLength(3));
       expect(summary.rows[0].estimatedMinutes, isNull);
       expect(summary.rows[0].status, contains('4'));
       expect(summary.rows[0].status, isNot(contains('5 分鐘')));
+      expect(summary.rows[2].isPlaceholder, isTrue);
+      expect(summary.rows[2].status, _tr('waiting_at_terminal'));
       expect(summary.headway.status, HeadwayStatus.insufficient);
+    });
+
+    test('appends a single waiting_at_terminal row when 1 or 2 real buses approach under maxBuses: 3', () {
+      final bus = BusController();
+      addTearDown(bus.dispose);
+      bus.currentRoute = '102';
+      bus.selectedStopSeq = 6;
+      bus.etaData = {'status': '約 8 分鐘', 'busLicense': 'AC3981'};
+
+      // 1 real bus -> 1 real + 1 waiting_at_terminal (no duplicate placeholder)
+      bus.allBusesList = const [
+        Bus(busLicense: 'AC3981', lat: 22.2, lng: 113.5, speed: 20, currentStopSeq: 3, etaMinutes: 8),
+      ];
+      final oneBus = buildStopArrivalSummary(bus, _tr, easyRead: false, maxBuses: 3);
+      expect(oneBus.rows, hasLength(2));
+      expect(oneBus.rows[0].plate, 'AC3981');
+      expect(oneBus.rows[1].isPlaceholder, isTrue);
+      expect(oneBus.rows[1].status, _tr('waiting_at_terminal'));
+
+      // 2 real buses -> 2 real + 1 waiting_at_terminal (3 rows)
+      bus.allBusesList = const [
+        Bus(busLicense: 'AC3981', lat: 22.2, lng: 113.5, speed: 20, currentStopSeq: 3, etaMinutes: 8),
+        Bus(busLicense: 'AC3982', lat: 22.2, lng: 113.5, speed: 20, currentStopSeq: 1, etaMinutes: 16),
+      ];
+      final twoBuses = buildStopArrivalSummary(bus, _tr, easyRead: false, maxBuses: 3);
+      expect(twoBuses.rows, hasLength(3));
+      expect(twoBuses.rows[0].plate, 'AC3981');
+      expect(twoBuses.rows[1].plate, 'AC3982');
+      expect(twoBuses.rows[2].isPlaceholder, isTrue);
+      expect(twoBuses.rows[2].status, _tr('waiting_at_terminal'));
     });
 
     test('handles service ended, not started, no service today, and last bus', () {

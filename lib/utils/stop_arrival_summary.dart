@@ -391,7 +391,7 @@ StopArrivalSummary buildStopArrivalSummary(
           (rows.first.status).contains('等候總站發車') ||
           (rows.first.status).contains(tr('click_to_update')));
 
-  if (!isStoppedStatus && rows.isNotEmpty && rows.length < 2) {
+  if (!isStoppedStatus && rows.isNotEmpty && rows.length < maxBuses) {
     if (isServiceStopped) {
       rows.add(UpcomingBusRow(
         status: tr('last_bus_departed'),
